@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * Loom Caliper - Phase 2..6: Workshop, Menu, HUD, Caliper & Incoming Parts
+ * Loom Caliper - Phase 2..7: Workshop, Menu, HUD, Caliper, Parts & Detection
  * ============================================================================
  * Single-screen 1200x700 Canvas environment featuring:
  *  - Phase 3 Main Menu with Level Selection, How to Play, Settings & Sound
@@ -12,6 +12,9 @@
  *  - Phase 6 Incoming Parts System generating varied textile parts on the left
  *    conveyor, halting the belt on entry to the measurement stage (one at a
  *    time), and resuming once processed into the output stream
+ *  - Phase 7 Exact Measurement Detection comparing actual part width vs
+ *    caliper measurement within configurable millimeter tolerance limits,
+ *    routing PASS/FAIL parts and updating score & accuracy
  *  - Wooden workshop walls, perspective planked floor, warm industrial lighting,
  *    decorative tapestry banners, textile threads, and mechanical drive systems
  *  - Left Side: Incoming parts entry hopper, incoming conveyor & animated rollers
@@ -60,6 +63,14 @@
     x: 726,
     y: 398,
     hitRadius: 42,
+  };
+
+  // Phase 7: On-canvas Measure/Detect button bounds inside the inspection bay
+  const MEASURE_BTN_CFG = {
+    x: 486,
+    y: 506,
+    w: 190,
+    h: 26,
   };
 
   // Phase 6: Incoming parts spawning, queuing, and measurement locking config
@@ -131,11 +142,12 @@
       soundEnabled: true,
       highAtmosphere: true,
       showHints: true,
+      toleranceOverrideMm: null, // null = use active shift default tolerance
     },
     audioCtx: null,
     ui: {},
 
-    // Phase 4 & 5: Live gameplay metrics, shift timer & caliper state binding
+    // Phase 4..7: Live gameplay metrics, shift timer & detection state binding
     gameplay: {
       score: 0,
       timeRemaining: 120,
@@ -145,15 +157,18 @@
       measuredWidthMm: CALIPER_CFG.defaultWidthMm,
       targetWidthMm: 42,
       toleranceMm: 4,
+      diffMm: 0,
+      absDiffMm: 0,
       inTolerance: false,
     },
 
-    // Phase 5: Horizontal two-jaw caliper state (width in mm)
+    // Phase 5..7: Horizontal two-jaw caliper state (width in mm)
     caliper: {
       currentWidthMm: CALIPER_CFG.defaultWidthMm,
       targetWidthMm: CALIPER_CFG.defaultWidthMm,
       dragging: false,
       hovered: false,
+      measureBtnHovered: false,
       dragGrabOffsetPx: 0,
       keysHeld: {
         left: false,
@@ -256,6 +271,9 @@
       settingSoundBtn: document.getElementById("settingSoundBtn"),
       settingAtmosphereBtn: document.getElementById("settingAtmosphereBtn"),
       settingHintsBtn: document.getElementById("settingHintsBtn"),
+      settingTolMinus: document.getElementById("settingTolMinus"),
+      settingTolPlus: document.getElementById("settingTolPlus"),
+      settingTolValue: document.getElementById("settingTolValue"),
       btnResetSettings: document.getElementById("btnResetSettings"),
       levelCards: Array.from(document.querySelectorAll(".level-card")),
       closeModalBtns: Array.from(document.querySelectorAll("[data-close-modal]")),
@@ -358,12 +376,22 @@
       syncSettingsUI();
     });
 
+    state.ui.settingTolMinus.addEventListener("click", () => {
+      adjustToleranceSetting(-0.5);
+    });
+
+    state.ui.settingTolPlus.addEventListener("click", () => {
+      adjustToleranceSetting(0.5);
+    });
+
     state.ui.btnResetSettings.addEventListener("click", () => {
       state.settings.soundEnabled = true;
       state.settings.highAtmosphere = true;
       state.settings.showHints = true;
+      state.settings.toleranceOverrideMm = null;
       playWorkshopSound("click");
       syncSettingsUI();
+      syncCaliperToGameState(false);
     });
 
     selectLevel(state.selectedLevel);
@@ -390,6 +418,7 @@
       state.ui.pauseOverlay.hidden = true;
       state.caliper.dragging = false;
       state.caliper.hovered = false;
+      state.caliper.measureBtnHovered = false;
       state.caliper.keysHeld.left = false;
       state.caliper.keysHeld.right = false;
       state.diverter.hovered = false;
@@ -427,7 +456,27 @@
 
     state.ui.menuSelectedShift.innerHTML =
       `Active Shift: <strong>${shift.tag} &mdash; ${shift.name}</strong>`;
+    state.gameplay.toleranceMm = getActiveToleranceMm();
+    syncCaliperToGameState(false);
     updateHUD();
+  }
+
+  function getActiveToleranceMm() {
+    if (state.settings.toleranceOverrideMm !== null) {
+      return state.settings.toleranceOverrideMm;
+    }
+    const shift = LEVEL_SHIFTS[state.selectedLevel] || LEVEL_SHIFTS[1];
+    return shift.toleranceMm;
+  }
+
+  function adjustToleranceSetting(deltaMm) {
+    const base = getActiveToleranceMm();
+    const next = Math.round(clamp(base + deltaMm, 0.5, 6.0) * 10) / 10;
+    state.settings.toleranceOverrideMm = next;
+    state.gameplay.toleranceMm = next;
+    playWorkshopSound("click");
+    syncSettingsUI();
+    syncCaliperToGameState(false);
   }
 
   // --------------------------------------------------------------------------
@@ -445,12 +494,13 @@
     state.gameplay.correctCount = 0;
     state.gameplay.paused = false;
     state.gameplay.targetWidthMm = shift.targetWidthMm;
-    state.gameplay.toleranceMm = shift.toleranceMm;
+    state.gameplay.toleranceMm = getActiveToleranceMm();
 
     state.caliper.currentWidthMm = CALIPER_CFG.defaultWidthMm;
     state.caliper.targetWidthMm = CALIPER_CFG.defaultWidthMm;
     state.caliper.dragging = false;
     state.caliper.hovered = false;
+    state.caliper.measureBtnHovered = false;
     state.caliper.keysHeld.left = false;
     state.caliper.keysHeld.right = false;
     state.caliper.wasInTolerance = false;
@@ -577,6 +627,13 @@
     state.ui.settingHintsBtn.classList.toggle("is-on", hintsOn);
     state.ui.settingHintsBtn.setAttribute("aria-pressed", String(hintsOn));
 
+    if (state.ui.settingTolValue) {
+      state.ui.settingTolValue.textContent =
+        state.settings.toleranceOverrideMm === null
+          ? `AUTO (\u00b1${getActiveToleranceMm().toFixed(1)})`
+          : `\u00b1${state.settings.toleranceOverrideMm.toFixed(1)} mm`;
+    }
+
     state.ui.controlsHint.hidden = !hintsOn;
   }
 
@@ -681,11 +738,16 @@
 
   function syncCaliperToGameState(allowSound = true) {
     const measured = Math.round(state.caliper.currentWidthMm * 10) / 10;
-    const within =
-      Math.abs(measured - state.gameplay.targetWidthMm) <=
-      state.gameplay.toleranceMm;
+    const target = state.gameplay.targetWidthMm;
+    const toleranceMm = getActiveToleranceMm();
+    const diffMm = Math.round((measured - target) * 10) / 10;
+    const absDiffMm = Math.round(Math.abs(diffMm) * 10) / 10;
+    const within = absDiffMm <= toleranceMm;
 
     state.gameplay.measuredWidthMm = measured;
+    state.gameplay.toleranceMm = toleranceMm;
+    state.gameplay.diffMm = diffMm;
+    state.gameplay.absDiffMm = absDiffMm;
     state.gameplay.inTolerance = within;
 
     if (allowSound && within && !state.caliper.wasInTolerance) {
@@ -701,6 +763,12 @@
 
     state.canvas.focus();
     const pt = getCanvasCoords(event);
+
+    const measuringPart = getMeasuringPart();
+    if (measuringPart && isMeasureButtonHit(pt.x, pt.y)) {
+      evaluateMeasurementDetection(measuringPart);
+      return;
+    }
 
     if (isAdjustableJawHit(pt.x, pt.y)) {
       state.caliper.dragging = true;
@@ -743,11 +811,17 @@
     }
 
     state.caliper.hovered = isAdjustableJawHit(pt.x, pt.y);
+    state.caliper.measureBtnHovered =
+      Boolean(getMeasuringPart()) && isMeasureButtonHit(pt.x, pt.y);
     state.diverter.hovered = isDiverterHit(pt.x, pt.y);
 
     if (state.caliper.hovered) {
       state.canvas.style.cursor = "ew-resize";
-    } else if (isCaliperRailHit(pt.x, pt.y) || state.diverter.hovered) {
+    } else if (
+      state.caliper.measureBtnHovered ||
+      isCaliperRailHit(pt.x, pt.y) ||
+      state.diverter.hovered
+    ) {
       state.canvas.style.cursor = "pointer";
     } else {
       state.canvas.style.cursor = "default";
@@ -819,7 +893,7 @@
       const measuring = getMeasuringPart();
       if (measuring) {
         event.preventDefault();
-        processCurrentPart(measuring, state.gameplay.inTolerance);
+        evaluateMeasurementDetection(measuring);
       }
     }
   }
@@ -852,6 +926,15 @@
     const minX = CALIPER_CFG.fixedJawX + CALIPER_CFG.minWidthMm * CALIPER_CFG.pxPerMm - 8;
     const maxX = CALIPER_CFG.fixedJawX + CALIPER_CFG.maxWidthMm * CALIPER_CFG.pxPerMm + 8;
     return px >= minX && px <= maxX && py >= 262 && py <= 354;
+  }
+
+  function isMeasureButtonHit(px, py) {
+    return (
+      px >= MEASURE_BTN_CFG.x &&
+      px <= MEASURE_BTN_CFG.x + MEASURE_BTN_CFG.w &&
+      py >= MEASURE_BTN_CFG.y &&
+      py <= MEASURE_BTN_CFG.y + MEASURE_BTN_CFG.h
+    );
   }
 
   function isDiverterHit(px, py) {
@@ -1046,7 +1129,7 @@
       if (state.gameplay.inTolerance) {
         measuringPart.lockTimer += dt;
         if (measuringPart.lockTimer >= PARTS_CFG.lockHoldSeconds) {
-          processCurrentPart(measuringPart, true);
+          evaluateMeasurementDetection(measuringPart);
         }
       } else {
         measuringPart.lockTimer = Math.max(0, measuringPart.lockTimer - dt * 1.8);
@@ -1147,38 +1230,81 @@
   }
 
   /**
-   * Completes measurement on the current part, updates HUD metrics, sends the
-   * part down the active output route, and resumes the incoming conveyor.
+   * Phase 7: Compares actual incoming part width against caliper measurement
+   * using rounded millimeter boundary precision and configurable tolerance.
    */
-  function processCurrentPart(part, isMatch) {
+  function evaluateMeasurementDetection(part) {
+    const actualMm = part.widthMm;
+    const measuredMm = Math.round(state.caliper.currentWidthMm * 10) / 10;
+    const toleranceMm = getActiveToleranceMm();
+    const diffMm = Math.round((measuredMm - actualMm) * 10) / 10;
+    const absDiffMm = Math.round(Math.abs(diffMm) * 10) / 10;
+    const passed = absDiffMm <= toleranceMm;
+
+    processCurrentPart(part, {
+      passed,
+      actualMm,
+      measuredMm,
+      diffMm,
+      absDiffMm,
+      toleranceMm,
+    });
+  }
+
+  function formatSignedDiffMm(diffMm) {
+    const sign = diffMm > 0 ? "+" : "";
+    return `${sign}${diffMm.toFixed(1)}`;
+  }
+
+  /**
+   * Applies PASS/FAIL scoring, updates accuracy & HUD, routes accepted/rejected
+   * parts to their respective chutes, and resumes the incoming conveyor.
+   */
+  function processCurrentPart(part, detection) {
     const shift = LEVEL_SHIFTS[state.selectedLevel] || LEVEL_SHIFTS[1];
+    const signedDiff = formatSignedDiffMm(detection.diffMm);
+
     state.gameplay.partsProcessed += 1;
 
-    if (isMatch) {
-      const points = Math.round(100 * shift.speedMultiplier);
+    if (detection.passed) {
+      const precisionBonus = detection.absDiffMm <= 0.5 ? 25 : 0;
+      const points = Math.round((100 + precisionBonus) * shift.speedMultiplier);
+
       state.gameplay.correctCount += 1;
       state.gameplay.score += points;
+      state.diverter.route = "upper";
+      part.exitRoute = "upper";
+
       state.parts.feedback = {
-        text: `+${points} (${part.widthMm} mm MATCH)`,
+        status: "PASS",
+        headline: "PASS \u2022 ACCEPTED",
+        detail: `DIFF ${signedDiff} mm \u2022 +${points} PTS`,
         color: "#6ee08e",
-        timer: 1.25,
+        timer: 1.65,
       };
       playWorkshopSound("start");
     } else {
+      const penalty = 35;
+      state.gameplay.score = Math.max(0, state.gameplay.score - penalty);
+      state.diverter.route = "lower";
+      part.exitRoute = "lower";
+
       state.parts.feedback = {
-        text: `MISCALIBRATED (${part.widthMm} mm)`,
-        color: "#ff8e72",
-        timer: 1.25,
+        status: "FAIL",
+        headline: "FAIL \u2022 REJECTED",
+        detail: `DIFF ${signedDiff} mm \u2022 -${penalty} PTS`,
+        color: "#ff7b6b",
+        timer: 1.65,
       };
       playWorkshopSound("latch");
     }
 
     part.phase = "exiting";
-    part.exitRoute = state.diverter.route;
     part.lockTimer = 0;
 
     state.parts.incomingBeltStopped = false;
     state.caliper.wasInTolerance = false;
+    state.caliper.measureBtnHovered = false;
     updateHUD();
   }
 
@@ -2202,13 +2328,13 @@
     ctx.closePath();
     ctx.fill();
 
-    // Target tolerance badge & live millimeter measurement display
+    // Target tolerance badge, live difference & millimeter measurement display
     const measuringPart = getMeasuringPart();
     const targetBadgeText = measuringPart
-      ? `${measuringPart.name.toUpperCase()} \u2022 ${targetMm.toFixed(1)} mm (\u00b1${tolMm})`
-      : `AWAITING PART (\u00b1${tolMm} mm)`;
+      ? `${measuringPart.name.toUpperCase()} \u2022 ${targetMm.toFixed(1)} mm (\u00b1${tolMm.toFixed(1)})`
+      : `AWAITING PART (\u00b1${tolMm.toFixed(1)} mm)`;
 
-    drawLabelPlaque(ctx, 472, 446, 218, 24, targetBadgeText, 9.5);
+    drawLabelPlaque(ctx, 472, 434, 218, 22, targetBadgeText, 9);
 
     // Tolerance hold-to-lock progress bar when matching a part in the caliper
     if (measuringPart && measuringPart.lockTimer > 0) {
@@ -2218,41 +2344,93 @@
         1
       );
       ctx.fillStyle = "#5ce08a";
-      ctx.fillRect(476, 466, 210 * lockPct, 3);
+      ctx.fillRect(476, 452, 210 * lockPct, 3);
     }
 
-    const atLimit =
-      measuredMm <= CALIPER_CFG.minWidthMm || measuredMm >= CALIPER_CFG.maxWidthMm;
-    const statusText = inTol
-      ? "IN TOLERANCE"
-      : atLimit
-        ? measuredMm <= CALIPER_CFG.minWidthMm
-          ? "MIN LIMIT (10 mm)"
-          : "MAX LIMIT (80 mm)"
-        : "OUT OF TOLERANCE";
-    const statusColor = inTol ? "#6ee08e" : PALETTE.brassBright;
+    const diffLabel = measuringPart
+      ? `DIFF ${formatSignedDiffMm(state.gameplay.diffMm)} mm`
+      : "DIFF -- mm";
+    const statusText = measuringPart
+      ? inTol
+        ? `${diffLabel} \u2022 PASS READY`
+        : `${diffLabel} \u2022 OUT OF TOL`
+      : "READY FOR PART";
+    const statusColor = measuringPart
+      ? inTol
+        ? "#6ee08e"
+        : "#ff9e86"
+      : PALETTE.brassBright;
 
     drawLabelPlaque(
       ctx,
       472,
-      476,
+      460,
       218,
-      42,
-      `WIDTH: ${measuredMm.toFixed(1)} mm`,
-      12.5,
+      40,
+      `MEASURED: ${measuredMm.toFixed(1)} mm`,
+      11.5,
       statusText,
       statusColor
     );
 
     // Small tolerance indicator LED mounted beside the readout
     ctx.beginPath();
-    ctx.arc(486, 497, 5.5, 0, Math.PI * 2);
-    ctx.fillStyle = inTol ? "#5ce08a" : "#7c3024";
+    ctx.arc(485, 480, 5, 0, Math.PI * 2);
+    ctx.fillStyle = measuringPart
+      ? inTol
+        ? "#5ce08a"
+        : "#b83b2e"
+      : "#5e4626";
     ctx.fill();
     ctx.strokeStyle = PALETTE.brassDark;
     ctx.lineWidth = 1.2;
     ctx.stroke();
 
+    // Interactive on-canvas Measure / Detect button
+    drawMeasureButton(ctx, Boolean(measuringPart), inTol);
+
+    ctx.restore();
+  }
+
+  function drawMeasureButton(ctx, enabled, inTolerance) {
+    const { x, y, w, h } = MEASURE_BTN_CFG;
+    const hovered = enabled && state.caliper.measureBtnHovered;
+
+    ctx.save();
+    drawRoundedRect(ctx, x, y, w, h, 5);
+
+    if (!enabled) {
+      ctx.fillStyle = "rgba(30, 20, 14, 0.7)";
+      ctx.fill();
+      ctx.strokeStyle = "rgba(126, 87, 24, 0.45)";
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.fillStyle = "rgba(194, 160, 114, 0.55)";
+    } else {
+      const btnGrad = ctx.createLinearGradient(x, y, x, y + h);
+      if (inTolerance) {
+        btnGrad.addColorStop(0, hovered ? "#3eb26a" : "#2f8f53");
+        btnGrad.addColorStop(1, "#1e5d36");
+      } else {
+        btnGrad.addColorStop(0, hovered ? "#b3423d" : "#8e2d29");
+        btnGrad.addColorStop(1, "#5c1b18");
+      }
+      ctx.fillStyle = btnGrad;
+      ctx.fill();
+      ctx.strokeStyle = hovered ? PALETTE.brassBright : PALETTE.brassMid;
+      ctx.lineWidth = hovered ? 1.8 : 1.4;
+      ctx.stroke();
+      ctx.fillStyle = "#fff3d6";
+    }
+
+    ctx.font = "bold 10px Georgia, serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(
+      enabled ? "MEASURE PART (ENTER)" : "WAITING FOR PART...",
+      x + w / 2,
+      y + h / 2 + 0.5
+    );
     ctx.restore();
   }
 
@@ -2405,7 +2583,7 @@
       width: 120,
       height: 156,
       title: "LEFT CHUTE",
-      subtitle: "COARSE WEFT",
+      subtitle: "REJECT / COARSE",
       bannerColor: PALETTE.indigo,
       accentColor: PALETTE.copperBright,
       isTall: false,
@@ -2418,7 +2596,7 @@
       width: 120,
       height: 326,
       title: "RIGHT CHUTE",
-      subtitle: "FINE WARP",
+      subtitle: "ACCEPT / FINE",
       bannerColor: PALETTE.crimson,
       accentColor: PALETTE.brassBright,
       isTall: true,
@@ -2619,22 +2797,28 @@
 
     ctx.restore();
 
-    // Floating feedback banner in the lower inspection bay after processing
+    // Prominent PASS / FAIL detection feedback stamp above the inspection bay
     if (state.parts.feedback) {
       const fb = state.parts.feedback;
       ctx.save();
-      ctx.globalAlpha = clamp(fb.timer * 1.4, 0, 1);
-      ctx.font = "bold 11.5px Georgia, serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillStyle = "rgba(18, 11, 7, 0.92)";
-      drawRoundedRect(ctx, 484, 524, 194, 22, 5);
+      ctx.globalAlpha = clamp(fb.timer * 1.5, 0, 1);
+
+      drawRoundedRect(ctx, 458, 196, 246, 36, 7);
+      ctx.fillStyle = "rgba(18, 11, 7, 0.95)";
       ctx.fill();
       ctx.strokeStyle = fb.color;
-      ctx.lineWidth = 1.5;
+      ctx.lineWidth = 2;
       ctx.stroke();
+
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
       ctx.fillStyle = fb.color;
-      ctx.fillText(fb.text, 581, 535);
+      ctx.font = "bold 11.5px Georgia, serif";
+      ctx.fillText(fb.headline, 581, 208);
+
+      ctx.fillStyle = PALETTE.parchment;
+      ctx.font = "10px Georgia, serif";
+      ctx.fillText(fb.detail, 581, 223);
       ctx.restore();
     }
   }

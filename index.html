@@ -184,15 +184,15 @@
               <span class="step-num">2</span>
               <div>
                 <h3>Measure in the Inspection Zone</h3>
-                <p>Incoming parts ride from the left conveyor and halt the belt once inside the caliper. Hold inside the green tolerance zone (or press <strong>Enter</strong>) to process each part.</p>
+                <p>Incoming parts halt the belt inside the caliper. Match the part width within tolerance and press <strong>Enter</strong>, click <strong>Measure</strong>, or hold in the green zone to detect <strong>PASS</strong> / <strong>FAIL</strong>.</p>
               </div>
             </div>
 
             <div class="howto-step">
               <span class="step-num">3</span>
               <div>
-                <h3>Switch the Sorting Diverter</h3>
-                <p>Click the brass Y-junction diverter or press <strong>Space</strong> to route parts to <strong>Right Chute (Fine Warp)</strong> or <strong>Left Chute (Coarse Weft)</strong>.</p>
+                <h3>Accept &amp; Reject Routing</h3>
+                <p>Measurements within tolerance <strong>PASS</strong> into <strong>Right Chute (Accept)</strong>; out-of-tolerance parts <strong>FAIL</strong> and route into <strong>Left Chute (Reject)</strong>.</p>
               </div>
             </div>
           </div>
@@ -228,6 +228,18 @@
 
             <div class="setting-row">
               <div>
+                <strong>Measurement Tolerance</strong>
+                <p>Allowed millimeter (&plusmn;mm) deviation for PASS detection</p>
+              </div>
+              <div class="stepper-control">
+                <button type="button" class="stepper-btn" id="settingTolMinus" aria-label="Decrease tolerance">&minus;</button>
+                <span class="stepper-value" id="settingTolValue">AUTO</span>
+                <button type="button" class="stepper-btn" id="settingTolPlus" aria-label="Increase tolerance">+</button>
+              </div>
+            </div>
+
+            <div class="setting-row">
+              <div>
                 <strong>Show Control Hints</strong>
                 <p>Display quick keyboard and pointer reminders beneath the bench</p>
               </div>
@@ -244,7 +256,7 @@
     </div>
 
     <p class="controls-hint" id="controlsHint" aria-hidden="true">
-      Drag Jaw <span>N2</span> or Press <span>&larr; &rarr;</span> / Scroll to Measure (mm) &bull; Hold Tolerance or <span>Enter</span> to Process &bull; <span>Space</span> Diverter &bull; <span>P</span> Pause
+      Drag Jaw <span>N2</span> or Press <span>&larr; &rarr;</span> / Scroll to Measure (mm) &bull; Click <span>Measure</span> or <span>Enter</span> to Detect PASS/FAIL &bull; <span>P</span> Pause
     </p>
   </main>
 

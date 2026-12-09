@@ -670,6 +670,44 @@ body {
   border-color: var(--brass-highlight);
 }
 
+.stepper-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.stepper-btn {
+  cursor: pointer;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  font-family: inherit;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--parchment);
+  background: #332014;
+  border: 1px solid rgba(217, 164, 65, 0.5);
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.stepper-btn:hover {
+  background: #4e311e;
+  border-color: var(--brass-highlight);
+}
+
+.stepper-value {
+  min-width: 78px;
+  text-align: center;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--brass-highlight);
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: rgba(12, 7, 4, 0.65);
+  border: 1px solid rgba(217, 164, 65, 0.3);
+}
+
 .modal-footer {
   margin-top: clamp(12px, 2vh, 18px);
   display: flex;
