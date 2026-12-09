@@ -1,11 +1,14 @@
 /**
  * ============================================================================
- * Loom Caliper - Phase 2, 3 & 4: Workshop, Main Menu & Game HUD
+ * Loom Caliper - Phase 2, 3, 4 & 5: Workshop, Menu, HUD & Caliper Mechanics
  * ============================================================================
  * Single-screen 1200x700 Canvas environment featuring:
  *  - Phase 3 Main Menu with Level Selection, How to Play, Settings & Sound
  *  - Phase 4 Live Game HUD (score, countdown timer, accuracy, processed count,
  *    target progress, level number & name, Pause/Resume, and Restart)
+ *  - Phase 5 Horizontal Two-Jaw Shuttle-Weft Caliper with smooth left/right
+ *    keyboard & mouse control, millimeter (mm) readout, min/max limits, and
+ *    live tolerance indicator connected to game state
  *  - Wooden workshop walls, perspective planked floor, warm industrial lighting,
  *    decorative tapestry banners, textile threads, and mechanical drive systems
  *  - Left Side: Incoming parts entry hopper, incoming conveyor & animated rollers
@@ -28,21 +31,25 @@
   const DUST_MOTE_COUNT = 42;
 
   const LEVEL_SHIFTS = {
-    1: { id: 1, tag: "SHIFT I", name: "Apprentice Bench", speedMultiplier: 1.0, durationSeconds: 120, targetQuota: 12 },
-    2: { id: 2, tag: "SHIFT II", name: "Guild Tapestry Loom", speedMultiplier: 1.25, durationSeconds: 105, targetQuota: 16 },
-    3: { id: 3, tag: "SHIFT III", name: "Master Weaver's Rush", speedMultiplier: 1.5, durationSeconds: 90, targetQuota: 20 },
+    1: { id: 1, tag: "SHIFT I", name: "Apprentice Bench", speedMultiplier: 1.0, durationSeconds: 120, targetQuota: 12, targetWidthMm: 42, toleranceMm: 4 },
+    2: { id: 2, tag: "SHIFT II", name: "Guild Tapestry Loom", speedMultiplier: 1.25, durationSeconds: 105, targetQuota: 16, targetWidthMm: 54, toleranceMm: 3 },
+    3: { id: 3, tag: "SHIFT III", name: "Master Weaver's Rush", speedMultiplier: 1.5, durationSeconds: 90, targetQuota: 20, targetWidthMm: 34, toleranceMm: 2 },
   };
 
-  // Caliper mechanical limits along the vertical scale rail
+  // Horizontal two-jaw caliper mechanical limits & millimeter calibration
   const CALIPER_CFG = {
     centerX: 572,
     centerY: 398,
-    railTop: 272,
-    railBottom: 524,
-    minHalfGap: 20,
-    maxHalfGap: 104,
-    nodeX: 650,
-    nodeRadius: 17,
+    fixedJawX: 492, // Fixed left jaw inner measuring face
+    pxPerMm: 2, // 2 canvas pixels per millimeter
+    minWidthMm: 10,
+    maxWidthMm: 80,
+    defaultWidthMm: 26,
+    keyboardSpeedMmPerSec: 34,
+    smoothingSpeed: 18,
+    beamY: 318,
+    nodeY: 280,
+    nodeRadius: 16,
   };
 
   // Diverter junction bounding area for click interaction
@@ -106,21 +113,31 @@
     audioCtx: null,
     ui: {},
 
-    // Phase 4: Live gameplay metrics & shift timer state
+    // Phase 4 & 5: Live gameplay metrics, shift timer & caliper state binding
     gameplay: {
       score: 0,
       timeRemaining: 120,
       partsProcessed: 0,
       correctCount: 0,
       paused: false,
+      measuredWidthMm: CALIPER_CFG.defaultWidthMm,
+      targetWidthMm: 42,
+      toleranceMm: 4,
+      inTolerance: false,
     },
 
-    // Interactive caliper node offsets relative to centerY
+    // Phase 5: Horizontal two-jaw caliper state (width in mm)
     caliper: {
-      topOffset: -52,
-      bottomOffset: 52,
-      draggingNode: null, // "top" | "bottom" | null
-      hoveredNode: null, // "top" | "bottom" | null
+      currentWidthMm: CALIPER_CFG.defaultWidthMm,
+      targetWidthMm: CALIPER_CFG.defaultWidthMm,
+      dragging: false,
+      hovered: false,
+      dragGrabOffsetPx: 0,
+      keysHeld: {
+        left: false,
+        right: false,
+      },
+      wasInTolerance: false,
     },
 
     // Interactive diverter route ("upper" -> Right Chute, "lower" -> Left Chute)
@@ -339,8 +356,10 @@
       closeModals();
       state.gameplay.paused = false;
       state.ui.pauseOverlay.hidden = true;
-      state.caliper.draggingNode = null;
-      state.caliper.hoveredNode = null;
+      state.caliper.dragging = false;
+      state.caliper.hovered = false;
+      state.caliper.keysHeld.left = false;
+      state.caliper.keysHeld.right = false;
       state.diverter.hovered = false;
       state.canvas.style.cursor = "default";
     } else {
@@ -393,10 +412,18 @@
     state.gameplay.partsProcessed = 0;
     state.gameplay.correctCount = 0;
     state.gameplay.paused = false;
+    state.gameplay.targetWidthMm = shift.targetWidthMm;
+    state.gameplay.toleranceMm = shift.toleranceMm;
 
-    state.caliper.topOffset = -52;
-    state.caliper.bottomOffset = 52;
-    state.caliper.draggingNode = null;
+    state.caliper.currentWidthMm = CALIPER_CFG.defaultWidthMm;
+    state.caliper.targetWidthMm = CALIPER_CFG.defaultWidthMm;
+    state.caliper.dragging = false;
+    state.caliper.hovered = false;
+    state.caliper.keysHeld.left = false;
+    state.caliper.keysHeld.right = false;
+    state.caliper.wasInTolerance = false;
+    syncCaliperToGameState(false);
+
     state.diverter.route = "upper";
     state.diverter.angle = -0.46;
 
@@ -416,7 +443,9 @@
 
     state.gameplay.paused = !state.gameplay.paused;
     if (state.gameplay.paused) {
-      state.caliper.draggingNode = null;
+      state.caliper.dragging = false;
+      state.caliper.keysHeld.left = false;
+      state.caliper.keysHeld.right = false;
     } else {
       state.canvas.focus();
     }
@@ -582,6 +611,8 @@
     window.addEventListener("pointerup", handlePointerUp);
     canvas.addEventListener("wheel", handleWheel, { passive: false });
     window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("keyup", handleKeyUp);
+    window.addEventListener("blur", clearHeldMovementKeys);
   }
 
   /**
@@ -597,6 +628,33 @@
     };
   }
 
+  function getAdjustableJawX(widthMm = state.caliper.currentWidthMm) {
+    return CALIPER_CFG.fixedJawX + widthMm * CALIPER_CFG.pxPerMm;
+  }
+
+  function setCaliperTargetWidthMm(nextMm) {
+    state.caliper.targetWidthMm = clamp(
+      nextMm,
+      CALIPER_CFG.minWidthMm,
+      CALIPER_CFG.maxWidthMm
+    );
+  }
+
+  function syncCaliperToGameState(allowSound = true) {
+    const measured = Math.round(state.caliper.currentWidthMm * 10) / 10;
+    const within =
+      Math.abs(measured - state.gameplay.targetWidthMm) <=
+      state.gameplay.toleranceMm;
+
+    state.gameplay.measuredWidthMm = measured;
+    state.gameplay.inTolerance = within;
+
+    if (allowSound && within && !state.caliper.wasInTolerance) {
+      playWorkshopSound("start");
+    }
+    state.caliper.wasInTolerance = within;
+  }
+
   function handlePointerDown(event) {
     if (state.screen !== "playing" || state.gameplay.paused) {
       return;
@@ -605,9 +663,21 @@
     state.canvas.focus();
     const pt = getCanvasCoords(event);
 
-    const hitNode = detectCaliperNodeHit(pt.x, pt.y);
-    if (hitNode) {
-      state.caliper.draggingNode = hitNode;
+    if (isAdjustableJawHit(pt.x, pt.y)) {
+      state.caliper.dragging = true;
+      state.caliper.dragGrabOffsetPx = pt.x - getAdjustableJawX(state.caliper.targetWidthMm);
+      state.canvas.setPointerCapture(event.pointerId);
+      state.canvas.style.cursor = "grabbing";
+      playWorkshopSound("click");
+      return;
+    }
+
+    // Allow clicking directly along the caliper beam to slide the jaw there smoothly
+    if (isCaliperRailHit(pt.x, pt.y)) {
+      const targetMm = (pt.x - CALIPER_CFG.fixedJawX) / CALIPER_CFG.pxPerMm;
+      setCaliperTargetWidthMm(targetMm);
+      state.caliper.dragging = true;
+      state.caliper.dragGrabOffsetPx = 0;
       state.canvas.setPointerCapture(event.pointerId);
       playWorkshopSound("click");
       return;
@@ -625,18 +695,20 @@
 
     const pt = getCanvasCoords(event);
 
-    if (state.caliper.draggingNode) {
-      updateDraggedNode(pt.y);
+    if (state.caliper.dragging) {
+      const targetX = pt.x - state.caliper.dragGrabOffsetPx;
+      const targetMm = (targetX - CALIPER_CFG.fixedJawX) / CALIPER_CFG.pxPerMm;
+      setCaliperTargetWidthMm(targetMm);
       state.canvas.style.cursor = "grabbing";
       return;
     }
 
-    state.caliper.hoveredNode = detectCaliperNodeHit(pt.x, pt.y);
+    state.caliper.hovered = isAdjustableJawHit(pt.x, pt.y);
     state.diverter.hovered = isDiverterHit(pt.x, pt.y);
 
-    if (state.caliper.hoveredNode) {
-      state.canvas.style.cursor = "grab";
-    } else if (state.diverter.hovered) {
+    if (state.caliper.hovered) {
+      state.canvas.style.cursor = "ew-resize";
+    } else if (isCaliperRailHit(pt.x, pt.y) || state.diverter.hovered) {
       state.canvas.style.cursor = "pointer";
     } else {
       state.canvas.style.cursor = "default";
@@ -644,12 +716,12 @@
   }
 
   function handlePointerUp(event) {
-    if (state.caliper.draggingNode) {
-      state.caliper.draggingNode = null;
+    if (state.caliper.dragging) {
+      state.caliper.dragging = false;
       if (state.canvas.hasPointerCapture(event.pointerId)) {
         state.canvas.releasePointerCapture(event.pointerId);
       }
-      state.canvas.style.cursor = state.caliper.hoveredNode ? "grab" : "default";
+      state.canvas.style.cursor = state.caliper.hovered ? "ew-resize" : "default";
     }
   }
 
@@ -659,8 +731,8 @@
     }
 
     event.preventDefault();
-    const step = event.deltaY < 0 ? 5 : -5;
-    adjustApertureSymmetrically(step);
+    const stepMm = event.deltaY < 0 ? 2 : -2;
+    setCaliperTargetWidthMm(state.caliper.targetWidthMm + stepMm);
   }
 
   function handleKeyDown(event) {
@@ -689,34 +761,52 @@
       return;
     }
 
-    if (event.key === "ArrowUp" || event.key === "w" || event.key === "W") {
+    if (event.key === "ArrowLeft" || event.key === "a" || event.key === "A") {
       event.preventDefault();
-      adjustApertureSymmetrically(6);
-    } else if (event.key === "ArrowDown" || event.key === "s" || event.key === "S") {
+      if (!state.caliper.keysHeld.left) {
+        setCaliperTargetWidthMm(state.caliper.targetWidthMm - 1);
+      }
+      state.caliper.keysHeld.left = true;
+    } else if (event.key === "ArrowRight" || event.key === "d" || event.key === "D") {
       event.preventDefault();
-      adjustApertureSymmetrically(-6);
-    } else if (
-      event.key === " " ||
-      event.key === "ArrowLeft" ||
-      event.key === "ArrowRight"
-    ) {
+      if (!state.caliper.keysHeld.right) {
+        setCaliperTargetWidthMm(state.caliper.targetWidthMm + 1);
+      }
+      state.caliper.keysHeld.right = true;
+    } else if (event.key === " ") {
       event.preventDefault();
       toggleDiverterRoute();
     }
   }
 
-  function detectCaliperNodeHit(px, py) {
-    const topY = CALIPER_CFG.centerY + state.caliper.topOffset;
-    const botY = CALIPER_CFG.centerY + state.caliper.bottomOffset;
-    const r = CALIPER_CFG.nodeRadius + 7;
+  function handleKeyUp(event) {
+    if (event.key === "ArrowLeft" || event.key === "a" || event.key === "A") {
+      state.caliper.keysHeld.left = false;
+    } else if (event.key === "ArrowRight" || event.key === "d" || event.key === "D") {
+      state.caliper.keysHeld.right = false;
+    }
+  }
 
-    if (Math.hypot(px - CALIPER_CFG.nodeX, py - topY) <= r) {
-      return "top";
-    }
-    if (Math.hypot(px - CALIPER_CFG.nodeX, py - botY) <= r) {
-      return "bottom";
-    }
-    return null;
+  function clearHeldMovementKeys() {
+    state.caliper.keysHeld.left = false;
+    state.caliper.keysHeld.right = false;
+  }
+
+  function isAdjustableJawHit(px, py) {
+    const jawX = getAdjustableJawX();
+    const nodeHit = Math.hypot(px - jawX, py - CALIPER_CFG.nodeY) <= CALIPER_CFG.nodeRadius + 8;
+    const jawBladeHit =
+      px >= jawX - 10 &&
+      px <= jawX + 26 &&
+      py >= CALIPER_CFG.nodeY &&
+      py <= 432;
+    return nodeHit || jawBladeHit;
+  }
+
+  function isCaliperRailHit(px, py) {
+    const minX = CALIPER_CFG.fixedJawX + CALIPER_CFG.minWidthMm * CALIPER_CFG.pxPerMm - 8;
+    const maxX = CALIPER_CFG.fixedJawX + CALIPER_CFG.maxWidthMm * CALIPER_CFG.pxPerMm + 8;
+    return px >= minX && px <= maxX && py >= 262 && py <= 354;
   }
 
   function isDiverterHit(px, py) {
@@ -730,41 +820,6 @@
     state.diverter.route =
       state.diverter.route === "upper" ? "lower" : "upper";
     playWorkshopSound("latch");
-  }
-
-  function updateDraggedNode(pointerY) {
-    const minOffset = CALIPER_CFG.railTop - CALIPER_CFG.centerY;
-    const maxOffset = CALIPER_CFG.railBottom - CALIPER_CFG.centerY;
-    const relY = pointerY - CALIPER_CFG.centerY;
-
-    if (state.caliper.draggingNode === "top") {
-      const upperLimit = state.caliper.bottomOffset - CALIPER_CFG.minHalfGap * 2;
-      state.caliper.topOffset = clamp(relY, minOffset, Math.min(-14, upperLimit));
-    } else if (state.caliper.draggingNode === "bottom") {
-      const lowerLimit = state.caliper.topOffset + CALIPER_CFG.minHalfGap * 2;
-      state.caliper.bottomOffset = clamp(relY, Math.max(14, lowerLimit), maxOffset);
-    }
-  }
-
-  function adjustApertureSymmetrically(delta) {
-    const minOffset = CALIPER_CFG.railTop - CALIPER_CFG.centerY;
-    const maxOffset = CALIPER_CFG.railBottom - CALIPER_CFG.centerY;
-
-    const nextTop = clamp(
-      state.caliper.topOffset - delta,
-      minOffset,
-      -CALIPER_CFG.minHalfGap
-    );
-    const nextBottom = clamp(
-      state.caliper.bottomOffset + delta,
-      CALIPER_CFG.minHalfGap,
-      maxOffset
-    );
-
-    if (nextBottom - nextTop >= CALIPER_CFG.minHalfGap * 2) {
-      state.caliper.topOffset = nextTop;
-      state.caliper.bottomOffset = nextBottom;
-    }
   }
 
   // --------------------------------------------------------------------------
@@ -823,6 +878,27 @@
         state.gameplay.timeRemaining - dt
       );
       updateHUD();
+    }
+
+    // Apply continuous keyboard jaw movement (Left/Right Arrows) with smooth easing
+    if (state.screen === "playing") {
+      const moveDir =
+        (state.caliper.keysHeld.right ? 1 : 0) -
+        (state.caliper.keysHeld.left ? 1 : 0);
+      if (moveDir !== 0) {
+        setCaliperTargetWidthMm(
+          state.caliper.targetWidthMm +
+            moveDir * CALIPER_CFG.keyboardSpeedMmPerSec * dt
+        );
+      }
+
+      const blend = 1 - Math.exp(-CALIPER_CFG.smoothingSpeed * dt);
+      state.caliper.currentWidthMm +=
+        (state.caliper.targetWidthMm - state.caliper.currentWidthMm) * blend;
+      if (Math.abs(state.caliper.targetWidthMm - state.caliper.currentWidthMm) < 0.02) {
+        state.caliper.currentWidthMm = state.caliper.targetWidthMm;
+      }
+      syncCaliperToGameState(true);
     }
 
     state.elapsedTime += dt;
@@ -1704,8 +1780,8 @@
     ctx.stroke();
 
     // Frosted amber backlit measurement inspection window under the jaws
-    const winX = 484;
-    const winW = 148;
+    const winX = 478;
+    const winW = 194;
     const winGrad = ctx.createLinearGradient(winX, platenY, winX + winW, platenY);
     winGrad.addColorStop(0, "#3b2c1a");
     winGrad.addColorStop(0.5, "#6b4f2a");
@@ -1735,120 +1811,205 @@
   }
 
   /**
-   * Draws the large adjustable two-node shuttle-weft caliper, including its
-   * graduated scale, metal measuring jaws, sliding carriages, and brass nodes.
+   * Draws the horizontal two-jaw shuttle-weft caliper in the center of the
+   * workshop, featuring a fixed left jaw, smooth sliding right jaw, millimeter
+   * graduated scale, min/max stops, and live tolerance indicator.
    */
   function drawShuttleWeftCaliper(ctx) {
-    const cx = CALIPER_CFG.centerX;
-    const cy = CALIPER_CFG.centerY;
-    const topY = cy + state.caliper.topOffset;
-    const botY = cy + state.caliper.bottomOffset;
-    const apertureMm = Math.round(((botY - topY) / 224) * 100);
+    const fixedX = CALIPER_CFG.fixedJawX;
+    const jawX = getAdjustableJawX(state.caliper.currentWidthMm);
+    const beamY = CALIPER_CFG.beamY;
+    const minX = fixedX + CALIPER_CFG.minWidthMm * CALIPER_CFG.pxPerMm;
+    const maxX = fixedX + CALIPER_CFG.maxWidthMm * CALIPER_CFG.pxPerMm;
+
+    const measuredMm = state.gameplay.measuredWidthMm;
+    const targetMm = state.gameplay.targetWidthMm;
+    const tolMm = state.gameplay.toleranceMm;
+    const inTol = state.gameplay.inTolerance;
+
+    const tolMinX = clamp(
+      fixedX + (targetMm - tolMm) * CALIPER_CFG.pxPerMm,
+      minX,
+      maxX
+    );
+    const tolMaxX = clamp(
+      fixedX + (targetMm + tolMm) * CALIPER_CFG.pxPerMm,
+      minX,
+      maxX
+    );
+
+    const beamColor = inTol
+      ? "rgba(92, 224, 138, 0.85)"
+      : "rgba(243, 207, 114, 0.72)";
+    const beamGlowColor = inTol
+      ? "rgba(92, 224, 138, 0.24)"
+      : "rgba(243, 207, 114, 0.14)";
 
     ctx.save();
 
-    // Soft measurement beam glow between the two jaw tips
-    const beamX = 526;
-    const glowGrad = ctx.createLinearGradient(beamX - 18, topY, beamX + 18, botY);
-    glowGrad.addColorStop(0, "rgba(243, 207, 114, 0.16)");
-    glowGrad.addColorStop(0.5, "rgba(243, 207, 114, 0.06)");
-    glowGrad.addColorStop(1, "rgba(243, 207, 114, 0.16)");
-    ctx.fillStyle = glowGrad;
-    ctx.fillRect(beamX - 24, topY, 48, botY - topY);
+    // Illuminated measurement span between the two jaw inner faces over the platen
+    ctx.fillStyle = beamGlowColor;
+    ctx.fillRect(fixedX, 376, Math.max(0, jawX - fixedX), 44);
 
-    ctx.strokeStyle = "rgba(243, 207, 114, 0.72)";
+    ctx.strokeStyle = beamColor;
     ctx.setLineDash([5, 4]);
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(beamX, topY);
-    ctx.lineTo(beamX, botY);
+    ctx.moveTo(fixedX, CALIPER_CFG.centerY);
+    ctx.lineTo(jawX, CALIPER_CFG.centerY);
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // Vertical machined steel rail spine
-    const railGrad = ctx.createLinearGradient(cx - 10, cy, cx + 10, cy);
-    railGrad.addColorStop(0, PALETTE.ironDark);
-    railGrad.addColorStop(0.45, PALETTE.steelBright);
-    railGrad.addColorStop(1, PALETTE.ironMid);
+    // Horizontal machined steel caliper rail spanning across the inspection bay
+    const railX = fixedX - 18;
+    const railW = 216;
+    const railGrad = ctx.createLinearGradient(railX, beamY - 9, railX, beamY + 9);
+    railGrad.addColorStop(0, PALETTE.steelBright);
+    railGrad.addColorStop(0.5, PALETTE.steelMid);
+    railGrad.addColorStop(1, PALETTE.ironDark);
+    drawRoundedRect(ctx, railX, beamY - 9, railW, 18, 4);
     ctx.fillStyle = railGrad;
-    ctx.fillRect(cx - 10, CALIPER_CFG.railTop - 10, 20, 272);
+    ctx.fill();
     ctx.strokeStyle = "#111316";
     ctx.lineWidth = 1.5;
-    ctx.strokeRect(cx - 10, CALIPER_CFG.railTop - 10, 20, 272);
+    ctx.stroke();
 
-    // Graduated Brass & Ivory Caliper Measurement Scale Plate (to right of spine)
-    const scaleX = cx + 12;
-    const scaleW = 42;
-    const scaleTop = CALIPER_CFG.railTop - 6;
-    const scaleH = 264;
+    // Graduated Brass & Ivory Millimeter Scale Bar above the rail
+    const scaleX = minX - 12;
+    const scaleW = maxX - minX + 24;
+    const scaleY = beamY + 11;
+    const scaleH = 34;
 
-    drawRoundedRect(ctx, scaleX, scaleTop, scaleW, scaleH, 4);
-    const scaleGrad = ctx.createLinearGradient(scaleX, scaleTop, scaleX + scaleW, scaleTop);
-    scaleGrad.addColorStop(0, PALETTE.brassMid);
-    scaleGrad.addColorStop(0.22, PALETTE.ivory);
-    scaleGrad.addColorStop(0.88, PALETTE.ivory);
-    scaleGrad.addColorStop(1, PALETTE.brassDark);
+    drawRoundedRect(ctx, scaleX, scaleY, scaleW, scaleH, 4);
+    const scaleGrad = ctx.createLinearGradient(scaleX, scaleY, scaleX, scaleY + scaleH);
+    scaleGrad.addColorStop(0, PALETTE.ivory);
+    scaleGrad.addColorStop(0.8, "#d9c297");
+    scaleGrad.addColorStop(1, PALETTE.brassMid);
     ctx.fillStyle = scaleGrad;
     ctx.fill();
     ctx.strokeStyle = PALETTE.brassDark;
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
-    // Scale tick marks and numerals (0..100 weft gauge)
+    // Required Tolerance Band highlighted directly on the millimeter scale
+    ctx.fillStyle = inTol
+      ? "rgba(46, 178, 96, 0.38)"
+      : "rgba(217, 164, 65, 0.28)";
+    ctx.fillRect(tolMinX, scaleY + 2, Math.max(4, tolMaxX - tolMinX), 11);
+    ctx.strokeStyle = inTol ? "#248f4d" : PALETTE.brassDark;
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(tolMinX, scaleY + 2, Math.max(4, tolMaxX - tolMinX), 11);
+
+    // Millimeter tick marks & numerals (10 mm .. 80 mm)
     ctx.strokeStyle = "#2b1c08";
     ctx.fillStyle = "#2b1c08";
-    ctx.font = "bold 9px Georgia, serif";
-    ctx.textAlign = "right";
-    ctx.textBaseline = "middle";
+    ctx.font = "bold 8.5px Georgia, serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
 
-    const tickStart = CALIPER_CFG.railTop;
-    const tickEnd = CALIPER_CFG.railBottom;
-    const totalTicks = 24;
-    for (let i = 0; i <= totalTicks; i++) {
-      const ty = tickStart + (i / totalTicks) * (tickEnd - tickStart);
-      const isMajor = i % 4 === 0;
-      const tickLen = isMajor ? 14 : 7;
+    for (let mm = CALIPER_CFG.minWidthMm; mm <= CALIPER_CFG.maxWidthMm; mm += 2) {
+      const tx = fixedX + mm * CALIPER_CFG.pxPerMm;
+      const isMajor = mm % 10 === 0;
+      const tickH = isMajor ? 12 : 6;
 
-      ctx.lineWidth = isMajor ? 1.5 : 1;
+      ctx.lineWidth = isMajor ? 1.4 : 0.9;
       ctx.beginPath();
-      ctx.moveTo(scaleX + 4, ty);
-      ctx.lineTo(scaleX + 4 + tickLen, ty);
+      ctx.moveTo(tx, scaleY + 2);
+      ctx.lineTo(tx, scaleY + 2 + tickH);
       ctx.stroke();
 
       if (isMajor) {
-        const val = Math.abs(Math.round(((ty - cy) / (tickEnd - tickStart)) * 100));
-        ctx.fillText(String(val), scaleX + scaleW - 5, ty);
+        ctx.fillText(String(mm), tx, scaleY + 17);
       }
     }
 
-    // Upper & lower machined metal jaws + sliding nodes
-    drawCaliperJawAndNode(ctx, cx, topY, -1, "N1", state.caliper.hoveredNode === "top" || state.caliper.draggingNode === "top");
-    drawCaliperJawAndNode(ctx, cx, botY, 1, "N2", state.caliper.hoveredNode === "bottom" || state.caliper.draggingNode === "bottom");
+    // Physical brass end-stop pins marking minimum (10 mm) and maximum (80 mm)
+    drawRivet(ctx, minX - 6, beamY, 4);
+    drawRivet(ctx, maxX + 14, beamY, 4);
 
-    // Live Vernier Aperture Readout Plaque at bottom of caliper frame
-    drawLabelPlaque(ctx, 492, 528, 180, 20, `CALIPER GAP: ${apertureMm} WEFT`, 10);
+    // Fixed Left Measuring Jaw (Anvil / N1)
+    drawHorizontalJaw(ctx, fixedX, -1, "N1", false, inTol);
+
+    // Adjustable Sliding Right Measuring Jaw (N2)
+    const jawActive = state.caliper.hovered || state.caliper.dragging;
+    drawHorizontalJaw(ctx, jawX, 1, "N2", jawActive, inTol);
+
+    // Crimson vernier needle pointing down onto the millimeter scale
+    ctx.fillStyle = PALETTE.crimson;
+    ctx.beginPath();
+    ctx.moveTo(jawX, scaleY + 3);
+    ctx.lineTo(jawX - 5, scaleY - 5);
+    ctx.lineTo(jawX + 5, scaleY - 5);
+    ctx.closePath();
+    ctx.fill();
+
+    // Target tolerance badge & live millimeter measurement display
+    drawLabelPlaque(
+      ctx,
+      472,
+      446,
+      218,
+      24,
+      `TARGET: ${targetMm.toFixed(1)} mm (\u00b1${tolMm} mm)`,
+      10
+    );
+
+    const atLimit =
+      measuredMm <= CALIPER_CFG.minWidthMm || measuredMm >= CALIPER_CFG.maxWidthMm;
+    const statusText = inTol
+      ? "IN TOLERANCE"
+      : atLimit
+        ? measuredMm <= CALIPER_CFG.minWidthMm
+          ? "MIN LIMIT (10 mm)"
+          : "MAX LIMIT (80 mm)"
+        : "OUT OF TOLERANCE";
+    const statusColor = inTol ? "#6ee08e" : PALETTE.brassBright;
+
+    drawLabelPlaque(
+      ctx,
+      472,
+      476,
+      218,
+      42,
+      `WIDTH: ${measuredMm.toFixed(1)} mm`,
+      12.5,
+      statusText,
+      statusColor
+    );
+
+    // Small tolerance indicator LED mounted beside the readout
+    ctx.beginPath();
+    ctx.arc(486, 497, 5.5, 0, Math.PI * 2);
+    ctx.fillStyle = inTol ? "#5ce08a" : "#7c3024";
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.brassDark;
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
 
     ctx.restore();
   }
 
   /**
-   * Draws a single beveled metal measuring jaw, brass carriage, scale pointer,
-   * and interactive tactile control node.
+   * Draws either the fixed left jaw (dir = -1) or adjustable right jaw (dir = +1)
+   * with chamfered steel blade, brass carriage, and tactile circular handle.
    */
-  function drawCaliperJawAndNode(ctx, cx, ny, dir, tag, active) {
+  function drawHorizontalJaw(ctx, jx, dir, tag, active, inTolerance) {
+    const beamY = CALIPER_CFG.beamY;
+    const nodeY = CALIPER_CFG.nodeY;
+    const nr = CALIPER_CFG.nodeRadius;
+
     ctx.save();
 
-    // Sculpted machined steel measuring jaw extending left over the stage
+    // Sculpted machined-steel jaw descending to the measurement platen (y=424)
     ctx.beginPath();
-    ctx.moveTo(cx - 10, ny - 10 * dir);
-    ctx.lineTo(cx - 66, ny - 10 * dir);
-    ctx.quadraticCurveTo(cx - 86, ny - 10 * dir, cx - 88, ny + 12 * dir);
-    ctx.lineTo(cx - 70, ny + 4 * dir);
-    ctx.lineTo(cx - 46, ny + 4 * dir);
-    ctx.lineTo(cx - 10, ny + 8 * dir);
+    ctx.moveTo(jx, beamY + 8);
+    ctx.lineTo(jx, 424);
+    ctx.lineTo(jx + 14 * dir, 412);
+    ctx.lineTo(jx + 16 * dir, 344);
+    ctx.lineTo(jx + 18 * dir, beamY + 8);
     ctx.closePath();
 
-    const jawGrad = ctx.createLinearGradient(cx - 88, ny - 12, cx - 10, ny + 12);
+    const jawGrad = ctx.createLinearGradient(jx - 18, beamY, jx + 18, 424);
     jawGrad.addColorStop(0, PALETTE.steelBright);
     jawGrad.addColorStop(0.55, PALETTE.steelMid);
     jawGrad.addColorStop(1, PALETTE.ironMid);
@@ -1858,78 +2019,68 @@
     ctx.lineWidth = 1.8;
     ctx.stroke();
 
-    // Chamfered steel highlight edge along jaw blade
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.35)";
-    ctx.lineWidth = 1;
+    // Glowing inner-edge tip sensor dot on the measurement platen
     ctx.beginPath();
-    ctx.moveTo(cx - 14, ny - 7 * dir);
-    ctx.lineTo(cx - 68, ny - 7 * dir);
-    ctx.stroke();
+    ctx.arc(jx, CALIPER_CFG.centerY, 3.5, 0, Math.PI * 2);
+    ctx.fillStyle = inTolerance ? "#6ee08e" : PALETTE.brassBright;
+    ctx.fill();
 
-    // Sliding brass carriage clamping around the central spine
-    const carGrad = ctx.createLinearGradient(cx - 16, ny - 13, cx + 16, ny + 13);
+    // Brass carriage housing around the horizontal beam
+    const carX = dir < 0 ? jx - 20 : jx - 4;
+    const carW = 24;
+    const carGrad = ctx.createLinearGradient(carX, beamY - 14, carX, beamY + 14);
     carGrad.addColorStop(0, PALETTE.brassBright);
     carGrad.addColorStop(0.5, PALETTE.brassMid);
     carGrad.addColorStop(1, PALETTE.brassDark);
-
-    drawRoundedRect(ctx, cx - 16, ny - 13, 32, 26, 4);
+    drawRoundedRect(ctx, carX, beamY - 14, carW, 28, 4);
     ctx.fillStyle = carGrad;
     ctx.fill();
     ctx.strokeStyle = "#2b1c07";
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
-    // Brass linkage bar + red vernier pointer arrow pointing at scale ticks
+    // Short brass stem rising to tactile circular node (N1 / N2)
     ctx.fillStyle = PALETTE.brassDark;
-    ctx.fillRect(cx + 16, ny - 4, CALIPER_CFG.nodeX - cx - 16, 8);
+    ctx.fillRect(jx - 3, nodeY, 6, beamY - 14 - nodeY);
 
-    ctx.fillStyle = PALETTE.crimson;
-    ctx.beginPath();
-    ctx.moveTo(cx + 16, ny);
-    ctx.lineTo(cx + 25, ny - 5);
-    ctx.lineTo(cx + 25, ny + 5);
-    ctx.closePath();
-    ctx.fill();
+    if (dir > 0) {
+      const haloR = active ? 30 : 23;
+      const haloColor = inTolerance
+        ? `rgba(92, 224, 138, ${active ? 0.65 : 0.38})`
+        : `rgba(243, 207, 114, ${active ? 0.65 : 0.32})`;
+      const glow = ctx.createRadialGradient(jx, nodeY, 2, jx, nodeY, haloR);
+      glow.addColorStop(0, haloColor);
+      glow.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(jx, nodeY, haloR, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
-    // Tactile circular Node knob (N1 / N2)
-    const nx = CALIPER_CFG.nodeX;
-    const nr = CALIPER_CFG.nodeRadius;
-
-    const haloRadius = active ? 32 : 24;
-    const haloAlpha = active ? 0.65 : 0.35;
-    const glow = ctx.createRadialGradient(nx, ny, 2, nx, ny, haloRadius);
-    glow.addColorStop(0, `rgba(243, 207, 114, ${haloAlpha})`);
-    glow.addColorStop(1, "rgba(243, 207, 114, 0)");
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(nx, ny, haloRadius, 0, Math.PI * 2);
-    ctx.fill();
-
-    const knobGrad = ctx.createRadialGradient(nx - 5, ny - 5, 2, nx, ny, nr);
-    knobGrad.addColorStop(0, active ? "#fff0b8" : PALETTE.brassBright);
-    knobGrad.addColorStop(0.6, PALETTE.brassMid);
-    knobGrad.addColorStop(1, PALETTE.brassDark);
+    const knobGrad = ctx.createRadialGradient(jx - 4, nodeY - 4, 2, jx, nodeY, nr);
+    if (dir < 0) {
+      knobGrad.addColorStop(0, PALETTE.steelBright);
+      knobGrad.addColorStop(0.65, PALETTE.steelMid);
+      knobGrad.addColorStop(1, PALETTE.ironMid);
+    } else {
+      knobGrad.addColorStop(0, active ? "#fff2c2" : PALETTE.brassBright);
+      knobGrad.addColorStop(0.6, PALETTE.brassMid);
+      knobGrad.addColorStop(1, PALETTE.brassDark);
+    }
 
     ctx.beginPath();
-    ctx.arc(nx, ny, nr, 0, Math.PI * 2);
+    ctx.arc(jx, nodeY, nr, 0, Math.PI * 2);
     ctx.fillStyle = knobGrad;
     ctx.fill();
-    ctx.strokeStyle = active ? "#fff3c4" : "#2c1c05";
-    ctx.lineWidth = active ? 2.5 : 2;
+    ctx.strokeStyle = active ? "#fff3c4" : "#241605";
+    ctx.lineWidth = active ? 2.4 : 1.8;
     ctx.stroke();
 
-    // Inner knurled ring
-    ctx.beginPath();
-    ctx.arc(nx, ny, nr - 5, 0, Math.PI * 2);
-    ctx.strokeStyle = "rgba(44, 28, 5, 0.45)";
-    ctx.lineWidth = 1.2;
-    ctx.stroke();
-
-    ctx.fillStyle = "#221404";
-    ctx.font = "bold 10px Georgia, serif";
+    ctx.fillStyle = dir < 0 ? "#121519" : "#221404";
+    ctx.font = "bold 9.5px Georgia, serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(tag, nx, ny + 0.5);
+    ctx.fillText(tag, jx, nodeY + 0.5);
 
     ctx.restore();
   }
