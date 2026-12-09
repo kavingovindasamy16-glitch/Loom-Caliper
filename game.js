@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * Loom Caliper - Phase 2..14: Workshop, Menu, HUD, Caliper & Levels 1–5
+ * Loom Caliper - Phase 2..15: Workshop, Menu, HUD, Caliper & Progression
  * ============================================================================
  * Single-screen 1200x700 Canvas environment featuring:
  *  - Phase 3 Main Menu with Level Selection, How to Play, Settings & Sound
@@ -13,6 +13,9 @@
  *    Hard, 4 multi-pattern warp threads with nearby hazard warnings)
  *  - Phase 14 Level 5: Master Weaver Challenge (40 parts, 92% accuracy, Expert,
  *    all warp hazards, 3 categories, 0.5 mm widths & progressive surge)
+ *  - Phase 15 Level Progression & Unlock System: sequential 1–5 unlocking,
+ *    localStorage persistence, per-level Best Score & Best Accuracy, Reset
+ *    Progress with confirmation, and Victory Next Level navigation
  *  - Wooden workshop walls, perspective planked floor, warm industrial lighting,
  *    decorative tapestry banners, textile threads, and mechanical drive systems
  *  - Left Side: Incoming parts entry hopper, incoming conveyor & animated rollers
@@ -33,6 +36,8 @@
 
   const BELT_SPEED = 56; // Pixels per second for conveyor tread motion
   const DUST_MOTE_COUNT = 42;
+  const MAX_LEVEL = 5;
+  const PROGRESS_STORAGE_KEY = "loomCaliperProgressV1";
 
   const LEVEL_SHIFTS = {
     1: {
@@ -253,10 +258,18 @@
     gearAngle: 0,
     dustMotes: [],
 
-    // Phase 3: Screen, menu modal, level shift, and user settings state
+    // Phase 3 & 15: Screen, menu modal, level progression, and settings state
     screen: "menu", // "menu" | "playing"
-    activeModal: null, // "levels" | "howto" | "settings" | null
+    activeModal: null, // "levels" | "howto" | "settings" | "resetConfirm" | null
+    previousModal: null,
     selectedLevel: 1,
+    progression: {
+      highestUnlockedLevel: 1,
+      unlockedLevels: [1],
+      completedLevels: [],
+      bestScores: {},
+      bestAccuracies: {},
+    },
     settings: {
       soundEnabled: true,
       highAtmosphere: true,
@@ -422,6 +435,7 @@
       resultAccepted: document.getElementById("resultAccepted"),
       resultRejected: document.getElementById("resultRejected"),
       btnResultRetry: document.getElementById("btnResultRetry"),
+      btnResultNext: document.getElementById("btnResultNext"),
       btnResultMenu: document.getElementById("btnResultMenu"),
       menuSelectedShift: document.getElementById("menuSelectedShift"),
       controlsHint: document.getElementById("controlsHint"),
@@ -434,6 +448,12 @@
       btnHudSound: document.getElementById("btnHudSound"),
       btnHudMenu: document.getElementById("btnHudMenu"),
       btnStartSelectedLevel: document.getElementById("btnStartSelectedLevel"),
+      btnResetProgress: document.getElementById("btnResetProgress"),
+      btnSettingsResetProgress: document.getElementById("btnSettingsResetProgress"),
+      resetConfirmPanel: document.getElementById("resetConfirmPanel"),
+      btnCancelResetProgress: document.getElementById("btnCancelResetProgress"),
+      btnConfirmResetProgress: document.getElementById("btnConfirmResetProgress"),
+      progressStatusNote: document.getElementById("progressStatusNote"),
       settingSoundBtn: document.getElementById("settingSoundBtn"),
       settingAtmosphereBtn: document.getElementById("settingAtmosphereBtn"),
       settingHintsBtn: document.getElementById("settingHintsBtn"),
@@ -524,10 +544,45 @@
       startLevel(state.selectedLevel, false);
     });
 
+    if (state.ui.btnResultNext) {
+      state.ui.btnResultNext.addEventListener("click", () => {
+        const nextLevel = state.selectedLevel + 1;
+        if (nextLevel <= MAX_LEVEL && isLevelUnlocked(nextLevel)) {
+          playWorkshopSound("start");
+          startLevel(nextLevel, true);
+        }
+      });
+    }
+
     state.ui.btnResultMenu.addEventListener("click", () => {
       playWorkshopSound("click");
       setScreen("menu");
     });
+
+    if (state.ui.btnResetProgress) {
+      state.ui.btnResetProgress.addEventListener("click", () => {
+        openResetConfirmModal();
+      });
+    }
+
+    if (state.ui.btnSettingsResetProgress) {
+      state.ui.btnSettingsResetProgress.addEventListener("click", () => {
+        openResetConfirmModal();
+      });
+    }
+
+    if (state.ui.btnCancelResetProgress) {
+      state.ui.btnCancelResetProgress.addEventListener("click", () => {
+        playWorkshopSound("click");
+        closeResetConfirmModal();
+      });
+    }
+
+    if (state.ui.btnConfirmResetProgress) {
+      state.ui.btnConfirmResetProgress.addEventListener("click", () => {
+        resetSavedProgress();
+      });
+    }
 
     for (const card of state.ui.levelCards) {
       card.addEventListener("click", () => {
@@ -581,7 +636,11 @@
       syncCaliperToGameState(false);
     });
 
+    state.progression = loadProgress();
+    state.selectedLevel = state.progression.highestUnlockedLevel;
+
     selectLevel(state.selectedLevel);
+    syncProgressionUI();
     resetShiftState();
     syncSettingsUI();
     setScreen("menu");
@@ -623,10 +682,13 @@
   }
 
   /**
-   * Phase 10 & 11: Enters the chosen level with intro briefing or active play.
+   * Phase 10, 11 & 15: Enters an unlocked level with intro briefing or active play.
    */
   function startLevel(levelNum, showIntro) {
-    selectLevel(levelNum);
+    const targetLevel = isLevelUnlocked(levelNum)
+      ? levelNum
+      : state.progression.highestUnlockedLevel;
+    selectLevel(targetLevel);
     populateLevelIntro(LEVEL_SHIFTS[state.selectedLevel] || LEVEL_SHIFTS[1]);
     resetShiftState(showIntro ? "intro" : "active");
     setScreen("playing");
@@ -711,18 +773,279 @@
     state.ui.levelsPanel.hidden = modalName !== "levels";
     state.ui.howToPanel.hidden = modalName !== "howto";
     state.ui.settingsPanel.hidden = modalName !== "settings";
+    if (state.ui.resetConfirmPanel) {
+      state.ui.resetConfirmPanel.hidden = modalName !== "resetConfirm";
+    }
+    if (modalName === "levels") {
+      syncProgressionUI();
+    } else if (state.ui.progressStatusNote && modalName !== "resetConfirm") {
+      state.ui.progressStatusNote.hidden = true;
+    }
   }
 
   function closeModals() {
     state.activeModal = null;
+    state.previousModal = null;
     state.ui.mainMenuPanel.hidden = false;
     state.ui.levelsPanel.hidden = true;
     state.ui.howToPanel.hidden = true;
     state.ui.settingsPanel.hidden = true;
+    if (state.ui.resetConfirmPanel) {
+      state.ui.resetConfirmPanel.hidden = true;
+    }
+    if (state.ui.progressStatusNote) {
+      state.ui.progressStatusNote.hidden = true;
+    }
+  }
+
+  function openResetConfirmModal() {
+    playWorkshopSound("click");
+    state.previousModal =
+      state.activeModal && state.activeModal !== "resetConfirm"
+        ? state.activeModal
+        : "levels";
+    openModal("resetConfirm");
+  }
+
+  function closeResetConfirmModal() {
+    const returnModal = state.previousModal;
+    state.previousModal = null;
+    if (returnModal) {
+      openModal(returnModal);
+    } else {
+      closeModals();
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // Phase 15: Sequential Level Unlocking & localStorage Persistence
+  // --------------------------------------------------------------------------
+
+  function createDefaultProgress() {
+    return {
+      highestUnlockedLevel: 1,
+      unlockedLevels: [1],
+      completedLevels: [],
+      bestScores: {},
+      bestAccuracies: {},
+    };
+  }
+
+  function sanitizeLevelArray(rawArray, alwaysIncludeOne) {
+    const set = new Set(alwaysIncludeOne ? [1] : []);
+    if (Array.isArray(rawArray)) {
+      for (const item of rawArray) {
+        const lvl = Number(item);
+        if (Number.isInteger(lvl) && lvl >= 1 && lvl <= MAX_LEVEL) {
+          set.add(lvl);
+        }
+      }
+    }
+    return Array.from(set).sort((a, b) => a - b);
+  }
+
+  function loadProgress() {
+    const fallback = createDefaultProgress();
+    try {
+      const raw = window.localStorage.getItem(PROGRESS_STORAGE_KEY);
+      if (!raw) {
+        return fallback;
+      }
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== "object") {
+        return fallback;
+      }
+
+      const completedLevels = sanitizeLevelArray(parsed.completedLevels, false);
+      // Enforce strict sequential unlocking: Level N requires Levels 1..N-1 completed
+      const unlockedSet = new Set([1]);
+      for (let lvl = 1; lvl < MAX_LEVEL; lvl++) {
+        if (completedLevels.includes(lvl)) {
+          unlockedSet.add(lvl + 1);
+        } else {
+          break;
+        }
+      }
+      const unlockedLevels = Array.from(unlockedSet).sort((a, b) => a - b);
+      const highestUnlockedLevel = unlockedLevels.reduce(
+        (max, lvl) => Math.max(max, lvl),
+        1
+      );
+
+      const bestScores = {};
+      if (parsed.bestScores && typeof parsed.bestScores === "object") {
+        for (let lvl = 1; lvl <= MAX_LEVEL; lvl++) {
+          const val = Number(parsed.bestScores[String(lvl)]);
+          if (Number.isFinite(val) && val >= 0) {
+            bestScores[String(lvl)] = Math.round(val);
+          }
+        }
+      }
+
+      const bestAccuracies = {};
+      if (parsed.bestAccuracies && typeof parsed.bestAccuracies === "object") {
+        for (let lvl = 1; lvl <= MAX_LEVEL; lvl++) {
+          const val = Number(parsed.bestAccuracies[String(lvl)]);
+          if (Number.isFinite(val) && val >= 0) {
+            bestAccuracies[String(lvl)] = Math.min(100, Math.round(val));
+          }
+        }
+      }
+
+      return {
+        highestUnlockedLevel,
+        unlockedLevels,
+        completedLevels,
+        bestScores,
+        bestAccuracies,
+      };
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  function saveProgress() {
+    try {
+      window.localStorage.setItem(
+        PROGRESS_STORAGE_KEY,
+        JSON.stringify(state.progression)
+      );
+    } catch (_) {
+      // Ignore storage write errors in restricted browsing contexts
+    }
+  }
+
+  function isLevelUnlocked(levelNum) {
+    if (levelNum === 1) {
+      return true;
+    }
+    return (
+      levelNum >= 1 &&
+      levelNum <= MAX_LEVEL &&
+      state.progression.unlockedLevels.includes(levelNum)
+    );
+  }
+
+  function recordProgressOnLevelEnd(levelNum, score, accuracy, partsProcessed, victory) {
+    const key = String(levelNum);
+    const prog = state.progression;
+    let isNewBestScore = false;
+    let isNewBestAccuracy = false;
+    let unlockedNextLevel = null;
+
+    if (partsProcessed > 0) {
+      const prevAcc = prog.bestAccuracies[key];
+      if (prevAcc == null || accuracy > prevAcc) {
+        prog.bestAccuracies[key] = clamp(Math.round(accuracy), 0, 100);
+        isNewBestAccuracy = true;
+      }
+    }
+
+    if (victory) {
+      if (!prog.completedLevels.includes(levelNum)) {
+        prog.completedLevels.push(levelNum);
+        prog.completedLevels.sort((a, b) => a - b);
+      }
+
+      const roundedScore = Math.max(0, Math.round(score));
+      const prevScore = prog.bestScores[key];
+      if (prevScore == null || roundedScore > prevScore) {
+        prog.bestScores[key] = roundedScore;
+        isNewBestScore = true;
+      }
+
+      if (levelNum < MAX_LEVEL) {
+        const nextLevel = levelNum + 1;
+        if (!prog.unlockedLevels.includes(nextLevel)) {
+          prog.unlockedLevels.push(nextLevel);
+          prog.unlockedLevels.sort((a, b) => a - b);
+          unlockedNextLevel = nextLevel;
+        }
+        prog.highestUnlockedLevel = Math.max(
+          prog.highestUnlockedLevel,
+          nextLevel
+        );
+      }
+    }
+
+    saveProgress();
+    syncProgressionUI();
+
+    return { unlockedNextLevel, isNewBestScore, isNewBestAccuracy };
+  }
+
+  function syncProgressionUI() {
+    if (!state.ui.levelCards) {
+      return;
+    }
+
+    for (const card of state.ui.levelCards) {
+      const lvl = Number(card.dataset.level) || 1;
+      const unlocked = isLevelUnlocked(lvl);
+      const completed = state.progression.completedLevels.includes(lvl);
+      const bestScore = state.progression.bestScores[String(lvl)];
+      const bestAcc = state.progression.bestAccuracies[String(lvl)];
+
+      card.classList.toggle("is-locked", !unlocked);
+      card.classList.toggle("is-completed", completed);
+      card.disabled = !unlocked;
+      card.setAttribute("aria-disabled", String(!unlocked));
+
+      const statusEl = card.querySelector("[data-level-status]");
+      if (statusEl) {
+        statusEl.classList.remove("is-unlocked", "is-cleared", "is-locked-badge");
+        if (!unlocked) {
+          statusEl.textContent = "LOCKED";
+          statusEl.classList.add("is-locked-badge");
+        } else if (completed) {
+          statusEl.textContent = "CLEARED";
+          statusEl.classList.add("is-cleared");
+        } else {
+          statusEl.textContent = "UNLOCKED";
+          statusEl.classList.add("is-unlocked");
+        }
+      }
+
+      const statsEl = card.querySelector("[data-level-stats]");
+      if (statsEl) {
+        if (!unlocked) {
+          statsEl.textContent = `Locked \u2022 Complete Level ${lvl - 1} to unlock`;
+        } else if (completed || bestScore != null) {
+          const scoreLabel = bestScore != null ? bestScore : "\u2014";
+          const accLabel = bestAcc != null ? `${bestAcc}%` : "\u2014";
+          statsEl.textContent = `Best Score: ${scoreLabel} \u2022 Best Accuracy: ${accLabel}`;
+        } else if (bestAcc != null) {
+          statsEl.textContent = `Best Score: \u2014 \u2022 Best Accuracy: ${bestAcc}%`;
+        } else {
+          statsEl.textContent = "Best Score: \u2014 \u2022 Best Accuracy: \u2014";
+        }
+      }
+    }
+
+    if (state.ui.btnStartSelectedLevel) {
+      state.ui.btnStartSelectedLevel.disabled = !isLevelUnlocked(state.selectedLevel);
+    }
+  }
+
+  function resetSavedProgress() {
+    state.progression = createDefaultProgress();
+    saveProgress();
+    selectLevel(1);
+    syncProgressionUI();
+    playWorkshopSound("latch");
+
+    state.previousModal = null;
+    openModal("levels");
+    if (state.ui.progressStatusNote) {
+      state.ui.progressStatusNote.textContent =
+        "Progress reset! Level 1 is unlocked and all saved scores and accuracies were cleared.";
+      state.ui.progressStatusNote.hidden = false;
+    }
   }
 
   function selectLevel(levelNum) {
-    const shift = LEVEL_SHIFTS[levelNum] || LEVEL_SHIFTS[1];
+    const resolvedLevel = isLevelUnlocked(levelNum) ? levelNum : 1;
+    const shift = LEVEL_SHIFTS[resolvedLevel] || LEVEL_SHIFTS[1];
     state.selectedLevel = shift.id;
 
     for (const card of state.ui.levelCards) {
@@ -733,6 +1056,7 @@
       `Active Level: <strong>${shift.tag} &mdash; ${shift.name}</strong>`;
     if (state.ui.btnStartSelectedLevel) {
       state.ui.btnStartSelectedLevel.textContent = `Start Level ${shift.id}`;
+      state.ui.btnStartSelectedLevel.disabled = !isLevelUnlocked(shift.id);
     }
     state.gameplay.toleranceMm = getActiveToleranceMm();
     syncCaliperToGameState(false);
@@ -927,6 +1251,18 @@
     state.caliper.keysHeld.left = false;
     state.caliper.keysHeld.right = false;
 
+    const progressOutcome = recordProgressOnLevelEnd(
+      shift.id,
+      score,
+      accuracy,
+      partsProcessed,
+      victory
+    );
+    const hasNextLevel =
+      Boolean(victory) &&
+      shift.id < MAX_LEVEL &&
+      isLevelUnlocked(shift.id + 1);
+
     const isMasterVictory = Boolean(victory && shift.isMasterChallenge);
     state.ui.resultCard.classList.toggle("is-victory", victory);
     state.ui.resultCard.classList.toggle("is-master-victory", isMasterVictory);
@@ -935,7 +1271,22 @@
       state.ui.resultMasterSeal.hidden = !isMasterVictory;
     }
 
+    if (state.ui.btnResultNext) {
+      state.ui.btnResultNext.hidden = !hasNextLevel;
+      if (hasNextLevel) {
+        const nextShift = LEVEL_SHIFTS[shift.id + 1];
+        state.ui.btnResultNext.textContent = nextShift
+          ? `Next Level: Level ${nextShift.id}`
+          : "Next Level";
+      }
+      state.ui.btnResultNext.classList.toggle("menu-btn-primary", hasNextLevel);
+    }
+    state.ui.btnResultRetry.classList.toggle("menu-btn-primary", !hasNextLevel);
+
     if (victory) {
+      const unlockNote = progressOutcome.unlockedNextLevel
+        ? ` Level ${progressOutcome.unlockedNextLevel} (${LEVEL_SHIFTS[progressOutcome.unlockedNextLevel].name}) is now unlocked!`
+        : "";
       if (isMasterVictory) {
         state.ui.resultBadge.textContent =
           "\u2605 MASTER WEAVER VICTORY \u2022 ALL 5 LEVELS CONQUERED \u2605";
@@ -947,7 +1298,7 @@
         state.ui.resultBadge.textContent = `${shift.tag} COMPLETE \u2022 VICTORY!`;
         state.ui.resultHeading.textContent = `${shift.name} Passed`;
         state.ui.resultMessage.textContent =
-          `Splendid weaving! You processed all ${totalSupply} parts with ${accuracy}% accuracy (required: ${shift.requiredAccuracy}%).`;
+          `Splendid weaving! You processed all ${totalSupply} parts with ${accuracy}% accuracy (required: ${shift.requiredAccuracy}%).${unlockNote}`;
         state.ui.btnResultRetry.textContent = "Play Again";
       }
       playWorkshopSound("start");
@@ -1251,7 +1602,10 @@
 
   function handleKeyDown(event) {
     if (event.key === "Escape") {
-      if (state.screen === "menu" && state.activeModal) {
+      if (state.screen === "menu" && state.activeModal === "resetConfirm") {
+        playWorkshopSound("click");
+        closeResetConfirmModal();
+      } else if (state.screen === "menu" && state.activeModal) {
         playWorkshopSound("click");
         closeModals();
       } else if (state.screen === "playing") {

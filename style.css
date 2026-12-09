@@ -503,14 +503,17 @@ body {
 }
 
 .level-card.is-locked {
-  opacity: 0.52;
+  opacity: 0.56;
   cursor: not-allowed;
   border-color: rgba(217, 164, 65, 0.2);
+  filter: grayscale(0.45);
 }
 
-.level-card.is-locked:hover {
+.level-card.is-locked:hover,
+.level-card.is-locked:focus-visible {
   transform: none;
   border-color: rgba(217, 164, 65, 0.2);
+  box-shadow: none;
 }
 
 /* ==========================================================================
@@ -766,6 +769,41 @@ body {
   box-shadow: 0 0 18px rgba(217, 164, 65, 0.25);
 }
 
+.level-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.level-status {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  border: 1px solid transparent;
+}
+
+.level-status.is-unlocked {
+  color: #f3cf72;
+  background: rgba(217, 164, 65, 0.14);
+  border-color: rgba(217, 164, 65, 0.42);
+}
+
+.level-status.is-cleared {
+  color: #70e292;
+  background: rgba(77, 107, 69, 0.28);
+  border-color: rgba(112, 226, 146, 0.48);
+}
+
+.level-status.is-locked-badge {
+  color: #c8a28c;
+  background: rgba(26, 16, 11, 0.72);
+  border-color: rgba(200, 162, 140, 0.28);
+}
+
 .level-tag {
   font-size: 0.68rem;
   letter-spacing: 0.16em;
@@ -791,6 +829,30 @@ body {
   color: var(--muted-amber);
   padding-top: 6px;
   border-top: 1px solid rgba(217, 164, 65, 0.2);
+}
+
+.level-progress-stats {
+  font-size: 0.69rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: var(--brass-highlight);
+}
+
+.level-card.is-locked .level-progress-stats {
+  color: #b88c76;
+  font-weight: 400;
+}
+
+.progress-status-note {
+  margin-top: 10px;
+  padding: 7px 12px;
+  border-radius: 7px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #70e292;
+  background: rgba(45, 76, 40, 0.35);
+  border: 1px solid rgba(112, 226, 146, 0.42);
+  text-align: center;
 }
 
 .howto-list,
@@ -914,6 +976,52 @@ body {
   gap: 10px;
 }
 
+.modal-footer-split {
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.modal-footer-group {
+  display: flex;
+  gap: 10px;
+}
+
+.menu-btn-danger {
+  background: linear-gradient(180deg, rgba(132, 34, 34, 0.92), rgba(76, 17, 17, 0.96));
+  border-color: rgba(240, 128, 114, 0.58);
+  color: #ffe2dc;
+}
+
+.menu-btn-danger:hover,
+.menu-btn-danger:focus-visible {
+  background: linear-gradient(180deg, rgba(162, 42, 42, 0.96), rgba(98, 22, 22, 0.98));
+  border-color: #ff9c84;
+}
+
+.menu-btn-compact {
+  flex-shrink: 0;
+  padding: 7px 14px;
+  font-size: 0.78rem;
+  letter-spacing: 0.08em;
+}
+
+.modal-card-confirm {
+  max-width: 470px;
+  border-color: rgba(255, 142, 114, 0.68);
+}
+
+.confirm-warning-text {
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: rgba(58, 18, 14, 0.56);
+  border: 1px solid rgba(255, 142, 114, 0.35);
+  font-size: clamp(0.78rem, 1.15vw, 0.9rem);
+  line-height: 1.5;
+  color: var(--parchment);
+  text-align: center;
+}
+
 /* ==========================================================================
    Bottom Control Hint & Responsive Breakpoints
    ========================================================================== */
@@ -961,11 +1069,17 @@ body {
   }
 
   .modal-footer,
+  .modal-footer-group,
   .stage-actions {
     flex-direction: column-reverse;
   }
 
+  .modal-footer-split {
+    align-items: stretch;
+  }
+
   .modal-footer .menu-btn,
+  .modal-footer-group .menu-btn,
   .stage-actions .menu-btn {
     width: 100%;
   }

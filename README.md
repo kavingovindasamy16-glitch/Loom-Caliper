@@ -6,9 +6,9 @@
 
 ```text
 Loom Caliper/
-  index.html    # Main HTML5 page with 1200x700 Canvas, Menu, HUD & Levels 1–5 screens
-  style.css     # Responsive weaving-loft theme, modals, HUD & Master Victory styles
-  game.js       # Modular Canvas renderer, caliper, parts, hazards & Levels 1–5 logic
+  index.html    # Main HTML5 page with 1200x700 Canvas, Menu, HUD & Progression UI
+  style.css     # Responsive weaving-loft theme, modals, locks & Victory styles
+  game.js       # Modular Canvas renderer, gameplay mechanics & progression logic
   assets/       # Reserved for future sprites, textures, or audio
   README.md     # Project overview and local run instructions
 ```
@@ -34,6 +34,12 @@ Loom Caliper/
 
 ### Level 5 — Master Weaver Challenge (Phase 14)
 - `40` parts, `92%` required accuracy (`37+` accepted), `Expert` difficulty, progressive belt & thread speed scaling across gameplay, `0.5 mm` precision widths across all 3 categories, all multi-pattern warp threads, and a special **Master Weaver** victory screen.
+
+### Level Progression & Persistence (Phase 15)
+- Sequential unlocking starting with **Level 1** unlocked by default and unlocking **Levels 2–5** upon passing each preceding level.
+- Browser `localStorage` persistence (`loomCaliperProgressV1`) storing unlocked levels, cleared status, best score per completed level, and best accuracy per level across browser refreshes.
+- **Level Selection** displays Locked/Unlocked/Cleared states and per-level best score & best accuracy, allowing replay of any unlocked level.
+- **Victory Screen** includes a **Next Level** button when the next shift unlocks, and **Level Selection** / **Settings** provide a **Reset Progress** button with confirmation dialog.
 
 ## How to Run Locally
 

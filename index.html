@@ -174,7 +174,8 @@
 
           <div class="stage-actions">
             <button type="button" class="menu-btn" id="btnResultMenu">Main Menu</button>
-            <button type="button" class="menu-btn menu-btn-primary" id="btnResultRetry">Play Again</button>
+            <button type="button" class="menu-btn" id="btnResultRetry">Play Again</button>
+            <button type="button" class="menu-btn menu-btn-primary" id="btnResultNext" hidden>Next Level</button>
           </div>
         </div>
       </section>
@@ -227,44 +228,69 @@
 
           <div class="level-grid" id="levelGrid">
             <button type="button" class="level-card is-selected" data-level="1">
-              <span class="level-tag">LEVEL 1 &bull; EASY</span>
+              <div class="level-card-top">
+                <span class="level-tag">LEVEL 1 &bull; EASY</span>
+                <span class="level-status is-unlocked" data-level-status>UNLOCKED</span>
+              </div>
               <strong class="level-name">Beginner Weaver</strong>
               <span class="level-desc">Steady conveyor pace, beginner-friendly widths, and no workshop hazards.</span>
               <span class="level-meta">15 Parts &bull; 80% Accuracy &bull; Hazards: None</span>
+              <span class="level-progress-stats" data-level-stats>Best Score: &mdash; &bull; Best Accuracy: &mdash;</span>
             </button>
 
-            <button type="button" class="level-card" data-level="2">
-              <span class="level-tag">LEVEL 2 &bull; MEDIUM</span>
+            <button type="button" class="level-card is-locked" data-level="2" disabled aria-disabled="true">
+              <div class="level-card-top">
+                <span class="level-tag">LEVEL 2 &bull; MEDIUM</span>
+                <span class="level-status is-locked-badge" data-level-status>LOCKED</span>
+              </div>
               <strong class="level-name">Thread Pressure</strong>
               <span class="level-desc">Faster workshop drive with moving warp thread hazards crossing the exit lanes.</span>
               <span class="level-meta">20 Parts &bull; 85% Accuracy &bull; Moving Warp Threads</span>
+              <span class="level-progress-stats" data-level-stats>Locked &mdash; Complete Level 1 to unlock</span>
             </button>
 
-            <button type="button" class="level-card" data-level="3">
-              <span class="level-tag">LEVEL 3 &bull; HARD</span>
+            <button type="button" class="level-card is-locked" data-level="3" disabled aria-disabled="true">
+              <div class="level-card-top">
+                <span class="level-tag">LEVEL 3 &bull; HARD</span>
+                <span class="level-status is-locked-badge" data-level-status>LOCKED</span>
+              </div>
               <strong class="level-name">Precision Workshop</strong>
               <span class="level-desc">Three part categories (Narrow, Medium, Wide) with strict category tolerances and moving threads.</span>
               <span class="level-meta">25 Parts &bull; 88% Accuracy &bull; 3 Categories</span>
+              <span class="level-progress-stats" data-level-stats>Locked &mdash; Complete Level 2 to unlock</span>
             </button>
 
-            <button type="button" class="level-card" data-level="4">
-              <span class="level-tag">LEVEL 4 &bull; VERY HARD</span>
+            <button type="button" class="level-card is-locked" data-level="4" disabled aria-disabled="true">
+              <div class="level-card-top">
+                <span class="level-tag">LEVEL 4 &bull; VERY HARD</span>
+                <span class="level-status is-locked-badge" data-level-status>LOCKED</span>
+              </div>
               <strong class="level-name">Tangled Loom Emergency</strong>
               <span class="level-desc">Multiple moving warp thread patterns, high conveyor pace, and tight multi-category precision.</span>
               <span class="level-meta">30 Parts &bull; 90% Accuracy &bull; 4 Warp Threads</span>
+              <span class="level-progress-stats" data-level-stats>Locked &mdash; Complete Level 3 to unlock</span>
             </button>
 
-            <button type="button" class="level-card level-card-master" data-level="5">
-              <span class="level-tag">LEVEL 5 &bull; EXPERT FINALE</span>
+            <button type="button" class="level-card level-card-master is-locked" data-level="5" disabled aria-disabled="true">
+              <div class="level-card-top">
+                <span class="level-tag">LEVEL 5 &bull; EXPERT FINALE</span>
+                <span class="level-status is-locked-badge" data-level-status>LOCKED</span>
+              </div>
               <strong class="level-name">Master Weaver Challenge</strong>
               <span class="level-desc">40 precision parts across all 3 categories (including 0.5 mm widths), rising speed &amp; pressure, and all multi-pattern warp thread hazards.</span>
               <span class="level-meta">40 Parts &bull; 92% Accuracy &bull; Progressive Difficulty</span>
+              <span class="level-progress-stats" data-level-stats>Locked &mdash; Complete Level 4 to unlock</span>
             </button>
           </div>
 
-          <div class="modal-footer">
-            <button type="button" class="menu-btn" data-close-modal>Back</button>
-            <button type="button" class="menu-btn menu-btn-primary" id="btnStartSelectedLevel">Start Level 1</button>
+          <p class="progress-status-note" id="progressStatusNote" role="status" hidden></p>
+
+          <div class="modal-footer modal-footer-split">
+            <button type="button" class="menu-btn menu-btn-danger" id="btnResetProgress">Reset Progress</button>
+            <div class="modal-footer-group">
+              <button type="button" class="menu-btn" data-close-modal>Back</button>
+              <button type="button" class="menu-btn menu-btn-primary" id="btnStartSelectedLevel">Start Level 1</button>
+            </div>
           </div>
         </div>
 
@@ -349,11 +375,36 @@
               </div>
               <button type="button" class="toggle-pill is-on" id="settingHintsBtn" aria-pressed="true">ON</button>
             </div>
+
+            <div class="setting-row">
+              <div>
+                <strong>Saved Campaign Progress</strong>
+                <p>Clear unlocked levels, best scores, and best accuracies back to Level 1</p>
+              </div>
+              <button type="button" class="menu-btn menu-btn-danger menu-btn-compact" id="btnSettingsResetProgress">Reset Progress</button>
+            </div>
           </div>
 
           <div class="modal-footer">
             <button type="button" class="menu-btn" id="btnResetSettings">Reset Defaults</button>
             <button type="button" class="menu-btn menu-btn-primary" data-close-modal>Back</button>
+          </div>
+        </div>
+
+        <!-- Phase 15: Reset Progress Confirmation Modal -->
+        <div class="modal-card modal-card-confirm" id="resetConfirmPanel" role="dialog" aria-modal="true" aria-labelledby="resetConfirmHeading" hidden>
+          <div class="modal-header">
+            <h2 id="resetConfirmHeading">Reset Workshop Progress?</h2>
+            <p class="modal-subtitle">Confirm clearing all saved campaign records</p>
+          </div>
+
+          <p class="confirm-warning-text" id="resetConfirmMessage">
+            Are you sure you want to reset your campaign progress? Levels 2&ndash;5 will be locked again and all saved Best Scores and Best Accuracies will be erased. Level 1 will remain unlocked.
+          </p>
+
+          <div class="modal-footer">
+            <button type="button" class="menu-btn" id="btnCancelResetProgress">Cancel</button>
+            <button type="button" class="menu-btn menu-btn-danger" id="btnConfirmResetProgress">Yes, Reset Progress</button>
           </div>
         </div>
       </section>
