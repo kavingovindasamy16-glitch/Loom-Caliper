@@ -1,12 +1,14 @@
 /**
  * ============================================================================
- * Loom Caliper - Phase 2..10: Workshop, Menu, HUD, Caliper, Parts & Level 1
+ * Loom Caliper - Phase 2..11: Workshop, Menu, HUD, Caliper & Levels 1–2
  * ============================================================================
  * Single-screen 1200x700 Canvas environment featuring:
  *  - Phase 3 Main Menu with Level Selection, How to Play, Settings & Sound
  *  - Phase 4..9 Live Game HUD, Resource Supply, Measurement Detection & Chutes
- *  - Phase 10 Level 1: Beginner Weaver (15 parts, 80% accuracy target, Easy,
- *    No Hazards, Intro Screen, Victory Screen, and Retry / Main Menu flow)
+ *  - Phase 5 Horizontal Two-Jaw Shuttle-Weft Caliper
+ *  - Phase 10 Level 1: Beginner Weaver (15 parts, 80% accuracy, Easy, No Hazards)
+ *  - Phase 11 Level 2: Thread Pressure (20 parts, 85% accuracy, Medium, Moving
+ *    Warp Thread hazards with collision handling & scoring impact)
  *  - Wooden workshop walls, perspective planked floor, warm industrial lighting,
  *    decorative tapestry banners, textile threads, and mechanical drive systems
  *  - Left Side: Incoming parts entry hopper, incoming conveyor & animated rollers
@@ -42,7 +44,24 @@
       requiredAccuracy: 80,
       targetWidthMm: 40,
       toleranceMm: 4.0,
+      hasThreadHazards: false,
       beginnerWidths: [20, 24, 28, 32, 36, 40, 44, 48, 52, 56, 60],
+    },
+    2: {
+      id: 2,
+      tag: "LEVEL 2",
+      name: "Thread Pressure",
+      difficulty: "Medium",
+      hazards: "Moving warp threads",
+      speedMultiplier: 1.25,
+      durationSeconds: 180,
+      totalSupply: 20,
+      targetQuota: 17,
+      requiredAccuracy: 85,
+      targetWidthMm: 44,
+      toleranceMm: 3.0,
+      hasThreadHazards: true,
+      beginnerWidths: [18, 22, 26, 30, 34, 38, 42, 46, 50, 54, 58, 62, 66],
     },
   };
 
@@ -201,6 +220,45 @@
       hovered: false,
     },
 
+    // Phase 11: Moving warp thread hazards (active in Level 2)
+    hazards: {
+      enabled: false,
+      snagCount: 0,
+      threads: [
+        {
+          id: 1,
+          x: 792,
+          lane: "upper",
+          topAnchorY: 212,
+          botAnchorY: 336,
+          minY: 222,
+          maxY: 304,
+          dangerMinY: 268,
+          dangerMaxY: 316,
+          speed: 1.45,
+          phase: 0,
+          hazardY: 222,
+          isDangerous: false,
+        },
+        {
+          id: 2,
+          x: 854,
+          lane: "lower",
+          topAnchorY: 426,
+          botAnchorY: 554,
+          minY: 462,
+          maxY: 544,
+          dangerMinY: 454,
+          dangerMaxY: 502,
+          speed: 1.32,
+          phase: 2.2,
+          hazardY: 544,
+          isDangerous: false,
+        },
+      ],
+      sparks: [],
+    },
+
     // Phase 6: Incoming, measuring, and exiting textile parts
     parts: {
       items: [],
@@ -278,6 +336,13 @@
       btnPauseRestart: document.getElementById("btnPauseRestart"),
       btnPauseMenu: document.getElementById("btnPauseMenu"),
       levelIntroOverlay: document.getElementById("levelIntroOverlay"),
+      introMetaTag: document.getElementById("introMetaTag"),
+      introHeading: document.getElementById("introHeading"),
+      introLead: document.getElementById("introLead"),
+      introSpecSupply: document.getElementById("introSpecSupply"),
+      introSpecAccuracy: document.getElementById("introSpecAccuracy"),
+      introSpecDifficulty: document.getElementById("introSpecDifficulty"),
+      introSteps: document.getElementById("introSteps"),
       btnBeginLevel: document.getElementById("btnBeginLevel"),
       btnIntroMenu: document.getElementById("btnIntroMenu"),
       levelResultOverlay: document.getElementById("levelResultOverlay"),
@@ -315,7 +380,7 @@
 
     state.ui.btnPlay.addEventListener("click", () => {
       playWorkshopSound("start");
-      startLevel(1, true);
+      startLevel(state.selectedLevel, true);
     });
 
     state.ui.btnLevels.addEventListener("click", () => {
@@ -491,12 +556,47 @@
   }
 
   /**
-   * Phase 10: Enters Level 1 with either the introduction briefing or active play.
+   * Phase 10 & 11: Enters the chosen level with intro briefing or active play.
    */
   function startLevel(levelNum, showIntro) {
     selectLevel(levelNum);
+    populateLevelIntro(LEVEL_SHIFTS[state.selectedLevel] || LEVEL_SHIFTS[1]);
     resetShiftState(showIntro ? "intro" : "active");
     setScreen("playing");
+  }
+
+  function populateLevelIntro(shift) {
+    if (!state.ui.introHeading) {
+      return;
+    }
+
+    state.ui.introMetaTag.textContent =
+      `${shift.tag} \u2022 ${shift.difficulty.toUpperCase()} DIFFICULTY \u2022 HAZARDS: ${shift.hazards.toUpperCase()}`;
+    state.ui.introHeading.textContent = shift.name;
+    state.ui.introSpecSupply.textContent = `${shift.totalSupply} Parts`;
+    state.ui.introSpecAccuracy.textContent =
+      `${shift.requiredAccuracy}% (${shift.targetQuota}+ Accepted)`;
+    state.ui.introSpecDifficulty.textContent =
+      `${shift.difficulty} \u2022 ${shift.hazards}`;
+    state.ui.btnBeginLevel.textContent = `Start Level ${shift.id}`;
+
+    if (shift.hasThreadHazards) {
+      state.ui.introLead.textContent =
+        "Tension is rising in the weaving loft! Watch the moving warp threads across the exit lanes while keeping precision high.";
+      state.ui.introSteps.innerHTML = [
+        `<li>Measure all <strong>${shift.totalSupply} incoming parts</strong> within tolerance to reach at least <strong>${shift.requiredAccuracy}% accuracy</strong>.</li>`,
+        "<li><strong>Moving Warp Threads:</strong> Two glowing thread shuttles sweep vertically across the right-side exit conveyors.</li>",
+        "<li>Wait until a lane reads <strong>CLEAR</strong> before finalizing with <strong>Enter</strong> / <strong>Measure</strong>—touching a dangerous thread snags the part (-50 pts) and spoils accepted weaves!</li>",
+      ].join("");
+    } else {
+      state.ui.introLead.textContent =
+        "Welcome to the guild sorting bench! Measure each incoming textile part accurately and route it to the proper chute.";
+      state.ui.introSteps.innerHTML = [
+        "<li>Parts enter from the left conveyor and pause inside the central caliper jaws.</li>",
+        "<li>Adjust jaw <strong>N2</strong> using <strong>&larr; / &rarr;</strong>, mouse drag, or scroll wheel until inside the green tolerance band.</li>",
+        "<li>Hold inside tolerance or press <strong>Enter</strong> (click <strong>Measure</strong>) to send PASS parts to <strong>ACCEPTED</strong> and FAIL parts to <strong>REJECTED</strong>.</li>",
+      ].join("");
+    }
   }
 
   function beginActiveLevel() {
@@ -589,6 +689,14 @@
 
     state.chutes.acceptFlash = 0;
     state.chutes.rejectFlash = 0;
+
+    state.hazards.enabled = Boolean(shift.hasThreadHazards);
+    state.hazards.snagCount = 0;
+    state.hazards.sparks = [];
+    for (const thread of state.hazards.threads) {
+      thread.hazardY = thread.lane === "upper" ? thread.minY : thread.maxY;
+      thread.isDangerous = false;
+    }
 
     state.caliper.currentWidthMm = CALIPER_CFG.defaultWidthMm;
     state.caliper.targetWidthMm = CALIPER_CFG.defaultWidthMm;
@@ -740,12 +848,14 @@
           ? `${shift.tag} \u2022 TIME EXPIRED`
           : `${shift.tag} \u2022 RETRY NEEDED`;
       state.ui.resultHeading.textContent =
-        reason === "timeout" ? "Shift Time Ended" : "Accuracy Below 80%";
+        reason === "timeout"
+          ? "Shift Time Ended"
+          : `Accuracy Below ${shift.requiredAccuracy}%`;
       state.ui.resultMessage.textContent =
         reason === "timeout"
           ? `Time ran out with ${partsProcessed} of ${totalSupply} parts processed (${accuracy}% accuracy). Retry to complete all ${totalSupply} parts at ${shift.requiredAccuracy}%+ accuracy.`
           : `You reached ${accuracy}% accuracy (${acceptedCount} of ${totalSupply} accepted). Reach at least ${shift.requiredAccuracy}% accuracy to pass ${shift.name}.`;
-      state.ui.btnResultRetry.textContent = "Retry Level 1";
+      state.ui.btnResultRetry.textContent = `Retry Level ${shift.id}`;
       playWorkshopSound("latch");
     }
 
@@ -1224,8 +1334,9 @@
     state.beltOffset = (state.beltOffset + BELT_SPEED * speedFactor * dt) % 32;
     state.gearAngle = (state.gearAngle + dt * 0.85 * speedFactor) % (Math.PI * 2);
 
-    // Phase 6 & 10: Update incoming parts during active play, check level end
+    // Phase 6, 10 & 11: Update parts & moving warp thread hazards during active play
     if (isPlayingActive) {
+      updateHazards(dt);
       updateParts(dt, speedFactor);
 
       const allProcessed =
@@ -1318,12 +1429,91 @@
       y: CALIPER_CFG.centerY,
       phase: "incoming", // "incoming" | "measuring" | "exiting"
       exitRoute: "upper",
+      wasAccepted: false,
+      hitHazard: false,
       rotation: 0,
       enteredChute: false,
       processed: false,
       lockTimer: 0,
       alpha: 1,
     });
+  }
+
+  /**
+   * Phase 11: Smoothly animates moving warp thread hazards across Level 2 lanes.
+   */
+  function updateHazards(dt) {
+    if (!state.hazards.enabled) {
+      return;
+    }
+
+    for (const thread of state.hazards.threads) {
+      const wave =
+        (Math.sin(state.elapsedTime * thread.speed + thread.phase) + 1) * 0.5;
+      thread.hazardY = thread.minY + wave * (thread.maxY - thread.minY);
+      thread.isDangerous =
+        thread.hazardY >= thread.dangerMinY &&
+        thread.hazardY <= thread.dangerMaxY;
+    }
+
+    for (const spark of state.hazards.sparks) {
+      spark.timer -= dt;
+    }
+    state.hazards.sparks = state.hazards.sparks.filter((s) => s.timer > 0);
+  }
+
+  /**
+   * Phase 11: Checks collisions between exiting parts and dangerous warp threads.
+   */
+  function checkThreadCollision(part) {
+    if (!state.hazards.enabled || part.hitHazard || part.enteredChute) {
+      return;
+    }
+
+    const centerX = part.leftX + part.widthPx / 2;
+    for (const thread of state.hazards.threads) {
+      if (!thread.isDangerous) {
+        continue;
+      }
+
+      const hitX = Math.abs(centerX - thread.x) <= part.widthPx / 2 + 8;
+      const hitY = Math.abs(part.y - thread.hazardY) <= part.heightPx / 2 + 16;
+
+      if (hitX && hitY) {
+        part.hitHazard = true;
+        state.hazards.snagCount += 1;
+        state.hazards.sparks.push({ x: thread.x, y: thread.hazardY, timer: 0.7 });
+
+        const penalty = 50;
+        state.gameplay.score = Math.max(0, state.gameplay.score - penalty);
+
+        if (part.wasAccepted) {
+          part.wasAccepted = false;
+          state.gameplay.correctCount = Math.max(
+            0,
+            state.gameplay.correctCount - 1
+          );
+          state.gameplay.acceptedCount = Math.max(
+            0,
+            state.gameplay.acceptedCount - 1
+          );
+          state.gameplay.rejectedCount += 1;
+          part.exitRoute = "lower";
+          state.diverter.route = "lower";
+        }
+
+        state.parts.feedback = {
+          status: "FAIL",
+          headline: "THREAD SNAG! \u2022 SPOILED",
+          detail: `WARP HIT \u2022 -${penalty} PTS`,
+          color: "#ff7b6b",
+          timer: 1.85,
+        };
+        playWorkshopSound("latch");
+        updateHUD();
+        break;
+      }
+    }
   }
 
   /**
@@ -1435,6 +1625,7 @@
         if (centerX > 714) {
           part.y += (targetY - part.y) * Math.min(1, dt * 8);
         }
+        checkThreadCollision(part);
       } else {
         // Tilt and drop smoothly inside the respective chute mouth
         part.y += exitSpeed * 1.45 * dt;
@@ -1536,6 +1727,7 @@
       state.gameplay.score += points;
       state.diverter.route = "upper";
       part.exitRoute = "upper";
+      part.wasAccepted = true;
 
       state.parts.feedback = {
         status: "PASS",
@@ -1555,6 +1747,7 @@
       state.gameplay.score = Math.max(0, state.gameplay.score - penalty);
       state.diverter.route = "lower";
       part.exitRoute = "lower";
+      part.wasAccepted = false;
 
       state.parts.feedback = {
         status: "FAIL",
@@ -1598,6 +1791,7 @@
     drawMeasurementStage(ctx);
     drawRightOutputSystem(ctx);
     drawWorkshopParts(ctx);
+    drawMovingWarpThreads(ctx);
     drawShuttleWeftCaliper(ctx);
 
     drawWarmLightingAndAtmosphere(ctx);
@@ -3195,6 +3389,92 @@
       null,
       isAccepted ? "#70e292" : "#ff8e72"
     );
+
+    ctx.restore();
+  }
+
+  /**
+   * Phase 11: Draws Level 2's moving warp thread hazards across the exit lanes.
+   */
+  function drawMovingWarpThreads(ctx) {
+    if (!state.hazards.enabled) {
+      return;
+    }
+
+    ctx.save();
+
+    for (const thread of state.hazards.threads) {
+      const { x, topAnchorY, botAnchorY, hazardY, isDangerous, lane } = thread;
+
+      // Brass upper & lower guide pulley anchors
+      drawRivet(ctx, x, topAnchorY, 5.5);
+      drawRivet(ctx, x, botAnchorY, 5.5);
+
+      // Taut vertical warp strand with slight tension vibration
+      const vib = Math.sin(state.elapsedTime * 18 + thread.id) * 0.8;
+      ctx.strokeStyle = isDangerous
+        ? "rgba(255, 118, 98, 0.85)"
+        : "rgba(243, 207, 114, 0.45)";
+      ctx.lineWidth = isDangerous ? 2.6 : 1.8;
+      ctx.beginPath();
+      ctx.moveTo(x, topAnchorY);
+      ctx.quadraticCurveTo(x + vib, (topAnchorY + botAnchorY) / 2, x, botAnchorY);
+      ctx.stroke();
+
+      // Warning halo around active warp snag shuttle
+      if (isDangerous) {
+        const glow = ctx.createRadialGradient(x, hazardY, 2, x, hazardY, 28);
+        glow.addColorStop(0, "rgba(255, 95, 72, 0.65)");
+        glow.addColorStop(1, "rgba(255, 95, 72, 0)");
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(x, hazardY, 28, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Moving brass-and-crimson warp snag shuttle
+      ctx.beginPath();
+      ctx.moveTo(x, hazardY - 16);
+      ctx.lineTo(x + 9, hazardY);
+      ctx.lineTo(x, hazardY + 16);
+      ctx.lineTo(x - 9, hazardY);
+      ctx.closePath();
+      ctx.fillStyle = isDangerous ? "#d94338" : PALETTE.brassMid;
+      ctx.fill();
+      ctx.strokeStyle = isDangerous ? "#ffd6c9" : "#2b1c07";
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      // Lane status tag ("CLEAR" vs "HAZARD") beside upper/lower anchor
+      const tagY = lane === "upper" ? topAnchorY - 15 : botAnchorY + 15;
+      drawLabelPlaque(
+        ctx,
+        x - 28,
+        tagY - 7,
+        56,
+        14,
+        isDangerous ? "HAZARD" : "CLEAR",
+        8,
+        null,
+        isDangerous ? "#ff8e72" : "#70e292"
+      );
+    }
+
+    // Collision spark bursts on thread snag
+    for (const spark of state.hazards.sparks) {
+      const alpha = clamp(spark.timer * 1.6, 0, 1);
+      ctx.strokeStyle = `rgba(255, 195, 120, ${alpha})`;
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 8; i++) {
+        const a = (i * Math.PI) / 4 + spark.timer * 3;
+        const r1 = 6;
+        const r2 = 22 * (1 - spark.timer * 0.4);
+        ctx.beginPath();
+        ctx.moveTo(spark.x + Math.cos(a) * r1, spark.y + Math.sin(a) * r1);
+        ctx.lineTo(spark.x + Math.cos(a) * r2, spark.y + Math.sin(a) * r2);
+        ctx.stroke();
+      }
+    }
 
     ctx.restore();
   }

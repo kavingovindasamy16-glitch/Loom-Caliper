@@ -104,31 +104,31 @@
         </div>
       </section>
 
-      <!-- Phase 10: Level 1 Introduction Screen -->
+      <!-- Phase 10 & 11: Level Introduction Screen -->
       <section class="stage-overlay" id="levelIntroOverlay" role="dialog" aria-modal="true" aria-labelledby="introHeading" hidden>
         <div class="stage-card">
           <span class="crest-emblem" id="introMetaTag">LEVEL 1 &bull; EASY DIFFICULTY &bull; HAZARDS: NONE</span>
           <h2 id="introHeading">Beginner Weaver</h2>
-          <p class="stage-lead">
+          <p class="stage-lead" id="introLead">
             Welcome to the guild sorting bench! Measure each incoming textile part accurately and route it to the proper chute.
           </p>
 
           <div class="stage-specs">
             <div class="spec-box">
               <span>Parts Supply</span>
-              <strong>15 Parts</strong>
+              <strong id="introSpecSupply">15 Parts</strong>
             </div>
             <div class="spec-box">
               <span>Required Accuracy</span>
-              <strong>80% (12+ Accepted)</strong>
+              <strong id="introSpecAccuracy">80% (12+ Accepted)</strong>
             </div>
             <div class="spec-box">
               <span>Difficulty &amp; Hazards</span>
-              <strong>Easy &bull; None</strong>
+              <strong id="introSpecDifficulty">Easy &bull; None</strong>
             </div>
           </div>
 
-          <ol class="intro-steps">
+          <ol class="intro-steps" id="introSteps">
             <li>Parts enter from the left conveyor and pause inside the central caliper jaws.</li>
             <li>Adjust jaw <strong>N2</strong> using <strong>&larr; / &rarr;</strong>, mouse drag, or scroll wheel until inside the green tolerance band.</li>
             <li>Hold inside tolerance or press <strong>Enter</strong> (click <strong>Measure</strong>) to send PASS parts to <strong>ACCEPTED</strong> and FAIL parts to <strong>REJECTED</strong>.</li>
@@ -230,11 +230,11 @@
               <span class="level-meta">15 Parts &bull; 80% Accuracy &bull; Hazards: None</span>
             </button>
 
-            <button type="button" class="level-card is-locked" data-level="2" disabled aria-disabled="true">
-              <span class="level-tag">LEVEL 2 &bull; COMING SOON</span>
-              <strong class="level-name">Guild Tapestry Loom</strong>
-              <span class="level-desc">Locked until the next phase. Master Beginner Weaver first!</span>
-              <span class="level-meta">Not Yet Unlocked</span>
+            <button type="button" class="level-card" data-level="2">
+              <span class="level-tag">LEVEL 2 &bull; MEDIUM</span>
+              <strong class="level-name">Thread Pressure</strong>
+              <span class="level-desc">Faster workshop drive with moving warp thread hazards crossing the exit lanes.</span>
+              <span class="level-meta">20 Parts &bull; 85% Accuracy &bull; Moving Warp Threads</span>
             </button>
 
             <button type="button" class="level-card is-locked" data-level="3" disabled aria-disabled="true">
