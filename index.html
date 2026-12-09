@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <main class="game-shell">
+  <main class="game-shell is-menu" id="gameShell">
     <header class="game-header">
       <h1 class="game-title">LOOM CALIPER</h1>
       <p class="game-subtitle">Tapestry Workshop &amp; Shuttle-Weft Sorting Bench</p>
@@ -17,10 +17,176 @@
       <canvas id="gameCanvas" width="1200" height="700" tabindex="0" aria-label="Loom Caliper workshop canvas">
         Your browser does not support the HTML5 Canvas element.
       </canvas>
+
+      <!-- In-Game Quick HUD (visible while playing) -->
+      <div class="game-hud" id="gameHud" hidden>
+        <div class="hud-badge" id="hudLevelBadge">SHIFT I &bull; APPRENTICE BENCH</div>
+        <div class="hud-actions">
+          <button type="button" class="hud-btn" id="btnHudSound" aria-pressed="true">
+            Sound: ON
+          </button>
+          <button type="button" class="hud-btn" id="btnHudMenu">
+            Menu
+          </button>
+        </div>
+      </div>
+
+      <!-- Phase 3: Main Menu Overlay over Animated Workshop Canvas -->
+      <section class="menu-overlay" id="menuOverlay" aria-label="Main Menu">
+        <div class="menu-backdrop" aria-hidden="true"></div>
+
+        <!-- Primary Main Menu Card -->
+        <div class="menu-card" id="mainMenuPanel">
+          <div class="menu-crest">
+            <span class="crest-line"></span>
+            <span class="crest-emblem">WEAVING LOFT &bull; EST. GUILD BENCH</span>
+            <span class="crest-line"></span>
+          </div>
+
+          <h1 class="menu-title">LOOM CALIPER</h1>
+          <p class="menu-tagline">Precision Shuttle-Weft Measurement &amp; Tapestry Sorting</p>
+
+          <div class="menu-selected-shift" id="menuSelectedShift">
+            Active Shift: <strong>Shift I &mdash; Apprentice Bench</strong>
+          </div>
+
+          <nav class="menu-buttons" aria-label="Main menu navigation">
+            <button type="button" class="menu-btn menu-btn-primary" id="btnPlay">
+              Play
+            </button>
+            <button type="button" class="menu-btn" id="btnLevels">
+              Level Selection
+            </button>
+            <button type="button" class="menu-btn" id="btnHowTo">
+              How to Play
+            </button>
+            <button type="button" class="menu-btn" id="btnSettings">
+              Settings
+            </button>
+            <button type="button" class="menu-btn menu-btn-sound" id="btnSoundToggle" aria-pressed="true">
+              <span class="sound-dot" aria-hidden="true"></span>
+              <span id="soundToggleLabel">Sound: ON</span>
+            </button>
+          </nav>
+        </div>
+
+        <!-- Level Selection Sub-Panel -->
+        <div class="modal-card" id="levelsPanel" role="dialog" aria-modal="true" aria-labelledby="levelsHeading" hidden>
+          <div class="modal-header">
+            <h2 id="levelsHeading">Level Selection</h2>
+            <p class="modal-subtitle">Choose a workshop shift before entering the weaving loft</p>
+          </div>
+
+          <div class="level-grid" id="levelGrid">
+            <button type="button" class="level-card is-selected" data-level="1">
+              <span class="level-tag">SHIFT I</span>
+              <strong class="level-name">Apprentice Bench</strong>
+              <span class="level-desc">Steady conveyor pace and wide weft tolerances for learning the caliper.</span>
+              <span class="level-meta">Belt Speed: 1.0&times; &bull; Standard Flow</span>
+            </button>
+
+            <button type="button" class="level-card" data-level="2">
+              <span class="level-tag">SHIFT II</span>
+              <strong class="level-name">Guild Tapestry Loom</strong>
+              <span class="level-desc">Brisker loom feed requiring quick two-node jaw calibration and diverter timing.</span>
+              <span class="level-meta">Belt Speed: 1.25&times; &bull; Guild Order</span>
+            </button>
+
+            <button type="button" class="level-card" data-level="3">
+              <span class="level-tag">SHIFT III</span>
+              <strong class="level-name">Master Weaver&rsquo;s Rush</strong>
+              <span class="level-desc">High-cadence workshop drive for rapid sorting between Warp and Weft chutes.</span>
+              <span class="level-meta">Belt Speed: 1.5&times; &bull; Master Pace</span>
+            </button>
+          </div>
+
+          <div class="modal-footer">
+            <button type="button" class="menu-btn" data-close-modal>Back</button>
+            <button type="button" class="menu-btn menu-btn-primary" id="btnStartSelectedLevel">Start Shift</button>
+          </div>
+        </div>
+
+        <!-- How to Play Sub-Panel -->
+        <div class="modal-card" id="howToPanel" role="dialog" aria-modal="true" aria-labelledby="howToHeading" hidden>
+          <div class="modal-header">
+            <h2 id="howToHeading">How to Play</h2>
+            <p class="modal-subtitle">Operate the shuttle-weft caliper and route woven parts</p>
+          </div>
+
+          <div class="howto-list">
+            <div class="howto-step">
+              <span class="step-num">1</span>
+              <div>
+                <h3>Adjust the Two-Node Caliper</h3>
+                <p>Drag brass nodes <strong>N1</strong> and <strong>N2</strong>, scroll the mouse wheel, or press <strong>&uarr; / &darr;</strong> (<code>W</code> / <code>S</code>) to set the steel measuring jaws.</p>
+              </div>
+            </div>
+
+            <div class="howto-step">
+              <span class="step-num">2</span>
+              <div>
+                <h3>Measure in the Inspection Zone</h3>
+                <p>Parts travel along the left incoming conveyor onto the illuminated measurement stage, where the caliper scale reads their weft width.</p>
+              </div>
+            </div>
+
+            <div class="howto-step">
+              <span class="step-num">3</span>
+              <div>
+                <h3>Switch the Sorting Diverter</h3>
+                <p>Click the brass Y-junction diverter or press <strong>Space</strong> (<strong>&larr; / &rarr;</strong>) to route parts to <strong>Right Chute (Fine Warp)</strong> or <strong>Left Chute (Coarse Weft)</strong>.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="modal-footer">
+            <button type="button" class="menu-btn menu-btn-primary" data-close-modal>Back to Menu</button>
+          </div>
+        </div>
+
+        <!-- Settings Sub-Panel -->
+        <div class="modal-card" id="settingsPanel" role="dialog" aria-modal="true" aria-labelledby="settingsHeading" hidden>
+          <div class="modal-header">
+            <h2 id="settingsHeading">Workshop Settings</h2>
+            <p class="modal-subtitle">Customize audio, lighting atmosphere, and bench overlays</p>
+          </div>
+
+          <div class="settings-list">
+            <div class="setting-row">
+              <div>
+                <strong>Workshop Sound</strong>
+                <p>Mechanical brass clicks, diverter latches, and loom feedback</p>
+              </div>
+              <button type="button" class="toggle-pill is-on" id="settingSoundBtn" aria-pressed="true">ON</button>
+            </div>
+
+            <div class="setting-row">
+              <div>
+                <strong>Warm Dust &amp; Lamp Shimmer</strong>
+                <p>Floating textile motes and flickering pendant lamp highlights</p>
+              </div>
+              <button type="button" class="toggle-pill is-on" id="settingAtmosphereBtn" aria-pressed="true">HIGH</button>
+            </div>
+
+            <div class="setting-row">
+              <div>
+                <strong>Show Control Hints</strong>
+                <p>Display quick keyboard and pointer reminders beneath the bench</p>
+              </div>
+              <button type="button" class="toggle-pill is-on" id="settingHintsBtn" aria-pressed="true">ON</button>
+            </div>
+          </div>
+
+          <div class="modal-footer">
+            <button type="button" class="menu-btn" id="btnResetSettings">Reset Defaults</button>
+            <button type="button" class="menu-btn menu-btn-primary" data-close-modal>Back</button>
+          </div>
+        </div>
+      </section>
     </div>
 
-    <p class="controls-hint" aria-hidden="true">
-      Drag Caliper Nodes <span>N1</span> / <span>N2</span> or Scroll / <span>↑ ↓</span> to Adjust Aperture &bull; Click Diverter or Press <span>Space</span> to Switch Output Route
+    <p class="controls-hint" id="controlsHint" aria-hidden="true">
+      Drag Caliper Nodes <span>N1</span> / <span>N2</span> or Scroll / <span>&uarr; &darr;</span> to Adjust Aperture &bull; Click Diverter or Press <span>Space</span> to Switch Output Route
     </p>
   </main>
 

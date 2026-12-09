@@ -1,8 +1,10 @@
 /**
  * ============================================================================
- * Loom Caliper - Phase 2: Complete Tapestry Weaving Workshop Environment
+ * Loom Caliper - Phase 2 & 3: Workshop Environment & Main Menu
  * ============================================================================
  * Single-screen 1200x700 Canvas environment featuring:
+ *  - Phase 3 Main Menu with Level Selection, How to Play, Settings, Sound
+ *    toggle, and live animated tapestry workshop background
  *  - Wooden workshop walls, perspective planked floor, warm industrial lighting,
  *    decorative tapestry banners, textile threads, and mechanical drive systems
  *  - Left Side: Incoming parts entry hopper, incoming conveyor & animated rollers
@@ -23,6 +25,12 @@
 
   const BELT_SPEED = 56; // Pixels per second for conveyor tread motion
   const DUST_MOTE_COUNT = 42;
+
+  const LEVEL_SHIFTS = {
+    1: { id: 1, tag: "SHIFT I", name: "Apprentice Bench", speedMultiplier: 1.0 },
+    2: { id: 2, tag: "SHIFT II", name: "Guild Tapestry Loom", speedMultiplier: 1.25 },
+    3: { id: 3, tag: "SHIFT III", name: "Master Weaver's Rush", speedMultiplier: 1.5 },
+  };
 
   // Caliper mechanical limits along the vertical scale rail
   const CALIPER_CFG = {
@@ -85,6 +93,18 @@
     gearAngle: 0,
     dustMotes: [],
 
+    // Phase 3: Screen, menu modal, level shift, and user settings state
+    screen: "menu", // "menu" | "playing"
+    activeModal: null, // "levels" | "howto" | "settings" | null
+    selectedLevel: 1,
+    settings: {
+      soundEnabled: true,
+      highAtmosphere: true,
+      showHints: true,
+    },
+    audioCtx: null,
+    ui: {},
+
     // Interactive caliper node offsets relative to centerY
     caliper: {
       topOffset: -52,
@@ -126,8 +146,275 @@
     state.ctx = ctx;
     state.dustMotes = createDustMotes(DUST_MOTE_COUNT);
 
+    initMenuUI();
     bindInputEvents(canvas);
     window.requestAnimationFrame(gameLoop);
+  }
+
+  // --------------------------------------------------------------------------
+  // Phase 3: Main Menu, Modals, Settings & Workshop Audio
+  // --------------------------------------------------------------------------
+
+  /**
+   * Caches menu DOM elements and wires all button & modal interactions.
+   */
+  function initMenuUI() {
+    state.ui = {
+      shell: document.getElementById("gameShell"),
+      menuOverlay: document.getElementById("menuOverlay"),
+      mainMenuPanel: document.getElementById("mainMenuPanel"),
+      levelsPanel: document.getElementById("levelsPanel"),
+      howToPanel: document.getElementById("howToPanel"),
+      settingsPanel: document.getElementById("settingsPanel"),
+      gameHud: document.getElementById("gameHud"),
+      hudLevelBadge: document.getElementById("hudLevelBadge"),
+      menuSelectedShift: document.getElementById("menuSelectedShift"),
+      controlsHint: document.getElementById("controlsHint"),
+      btnPlay: document.getElementById("btnPlay"),
+      btnLevels: document.getElementById("btnLevels"),
+      btnHowTo: document.getElementById("btnHowTo"),
+      btnSettings: document.getElementById("btnSettings"),
+      btnSoundToggle: document.getElementById("btnSoundToggle"),
+      soundToggleLabel: document.getElementById("soundToggleLabel"),
+      btnHudSound: document.getElementById("btnHudSound"),
+      btnHudMenu: document.getElementById("btnHudMenu"),
+      btnStartSelectedLevel: document.getElementById("btnStartSelectedLevel"),
+      settingSoundBtn: document.getElementById("settingSoundBtn"),
+      settingAtmosphereBtn: document.getElementById("settingAtmosphereBtn"),
+      settingHintsBtn: document.getElementById("settingHintsBtn"),
+      btnResetSettings: document.getElementById("btnResetSettings"),
+      levelCards: Array.from(document.querySelectorAll(".level-card")),
+      closeModalBtns: Array.from(document.querySelectorAll("[data-close-modal]")),
+    };
+
+    state.ui.btnPlay.addEventListener("click", () => {
+      playWorkshopSound("start");
+      setScreen("playing");
+    });
+
+    state.ui.btnLevels.addEventListener("click", () => {
+      playWorkshopSound("click");
+      openModal("levels");
+    });
+
+    state.ui.btnHowTo.addEventListener("click", () => {
+      playWorkshopSound("click");
+      openModal("howto");
+    });
+
+    state.ui.btnSettings.addEventListener("click", () => {
+      playWorkshopSound("click");
+      openModal("settings");
+    });
+
+    state.ui.btnSoundToggle.addEventListener("click", () => {
+      toggleSound();
+    });
+
+    state.ui.btnHudSound.addEventListener("click", () => {
+      toggleSound();
+      state.canvas.focus();
+    });
+
+    state.ui.btnHudMenu.addEventListener("click", () => {
+      playWorkshopSound("click");
+      setScreen("menu");
+    });
+
+    state.ui.btnStartSelectedLevel.addEventListener("click", () => {
+      playWorkshopSound("start");
+      setScreen("playing");
+    });
+
+    for (const card of state.ui.levelCards) {
+      card.addEventListener("click", () => {
+        const levelNum = Number(card.dataset.level) || 1;
+        selectLevel(levelNum);
+        playWorkshopSound("click");
+      });
+    }
+
+    for (const btn of state.ui.closeModalBtns) {
+      btn.addEventListener("click", () => {
+        playWorkshopSound("click");
+        closeModals();
+      });
+    }
+
+    state.ui.settingSoundBtn.addEventListener("click", () => {
+      toggleSound();
+    });
+
+    state.ui.settingAtmosphereBtn.addEventListener("click", () => {
+      state.settings.highAtmosphere = !state.settings.highAtmosphere;
+      playWorkshopSound("click");
+      syncSettingsUI();
+    });
+
+    state.ui.settingHintsBtn.addEventListener("click", () => {
+      state.settings.showHints = !state.settings.showHints;
+      playWorkshopSound("click");
+      syncSettingsUI();
+    });
+
+    state.ui.btnResetSettings.addEventListener("click", () => {
+      state.settings.soundEnabled = true;
+      state.settings.highAtmosphere = true;
+      state.settings.showHints = true;
+      playWorkshopSound("click");
+      syncSettingsUI();
+    });
+
+    selectLevel(state.selectedLevel);
+    syncSettingsUI();
+    setScreen("menu");
+  }
+
+  /**
+   * Switches between the Main Menu overlay and the playable workshop bench.
+   * @param {"menu"|"playing"} screenName
+   */
+  function setScreen(screenName) {
+    state.screen = screenName;
+    const isMenu = screenName === "menu";
+
+    state.ui.shell.classList.toggle("is-menu", isMenu);
+    state.ui.menuOverlay.hidden = !isMenu;
+    state.ui.gameHud.hidden = isMenu;
+
+    if (isMenu) {
+      closeModals();
+      state.caliper.draggingNode = null;
+      state.caliper.hoveredNode = null;
+      state.diverter.hovered = false;
+      state.canvas.style.cursor = "default";
+    } else {
+      state.canvas.focus();
+    }
+  }
+
+  function openModal(modalName) {
+    state.activeModal = modalName;
+    state.ui.mainMenuPanel.hidden = true;
+    state.ui.levelsPanel.hidden = modalName !== "levels";
+    state.ui.howToPanel.hidden = modalName !== "howto";
+    state.ui.settingsPanel.hidden = modalName !== "settings";
+  }
+
+  function closeModals() {
+    state.activeModal = null;
+    state.ui.mainMenuPanel.hidden = false;
+    state.ui.levelsPanel.hidden = true;
+    state.ui.howToPanel.hidden = true;
+    state.ui.settingsPanel.hidden = true;
+  }
+
+  function selectLevel(levelNum) {
+    const shift = LEVEL_SHIFTS[levelNum] || LEVEL_SHIFTS[1];
+    state.selectedLevel = shift.id;
+
+    for (const card of state.ui.levelCards) {
+      card.classList.toggle("is-selected", Number(card.dataset.level) === shift.id);
+    }
+
+    state.ui.menuSelectedShift.innerHTML =
+      `Active Shift: <strong>${shift.tag} &mdash; ${shift.name}</strong>`;
+    state.ui.hudLevelBadge.textContent =
+      `${shift.tag} \u2022 ${shift.name.toUpperCase()}`;
+  }
+
+  function toggleSound() {
+    state.settings.soundEnabled = !state.settings.soundEnabled;
+    syncSettingsUI();
+    if (state.settings.soundEnabled) {
+      playWorkshopSound("click");
+    }
+  }
+
+  function syncSettingsUI() {
+    const soundOn = state.settings.soundEnabled;
+    const highAtmos = state.settings.highAtmosphere;
+    const hintsOn = state.settings.showHints;
+
+    state.ui.soundToggleLabel.textContent = soundOn ? "Sound: ON" : "Sound: OFF";
+    state.ui.btnSoundToggle.setAttribute("aria-pressed", String(soundOn));
+    state.ui.btnSoundToggle.classList.toggle("is-muted", !soundOn);
+
+    state.ui.btnHudSound.textContent = soundOn ? "Sound: ON" : "Sound: OFF";
+    state.ui.btnHudSound.setAttribute("aria-pressed", String(soundOn));
+
+    state.ui.settingSoundBtn.textContent = soundOn ? "ON" : "OFF";
+    state.ui.settingSoundBtn.classList.toggle("is-on", soundOn);
+    state.ui.settingSoundBtn.setAttribute("aria-pressed", String(soundOn));
+
+    state.ui.settingAtmosphereBtn.textContent = highAtmos ? "HIGH" : "LOW";
+    state.ui.settingAtmosphereBtn.classList.toggle("is-on", highAtmos);
+    state.ui.settingAtmosphereBtn.setAttribute("aria-pressed", String(highAtmos));
+
+    state.ui.settingHintsBtn.textContent = hintsOn ? "ON" : "OFF";
+    state.ui.settingHintsBtn.classList.toggle("is-on", hintsOn);
+    state.ui.settingHintsBtn.setAttribute("aria-pressed", String(hintsOn));
+
+    state.ui.controlsHint.hidden = !hintsOn;
+  }
+
+  /**
+   * Synthesizes crisp mechanical brass/wood UI feedback using Web Audio API.
+   * @param {"click"|"start"|"latch"} kind
+   */
+  function playWorkshopSound(kind) {
+    if (!state.settings.soundEnabled) {
+      return;
+    }
+
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) {
+      return;
+    }
+
+    try {
+      if (!state.audioCtx) {
+        state.audioCtx = new AudioContextClass();
+      }
+      if (state.audioCtx.state === "suspended") {
+        state.audioCtx.resume();
+      }
+
+      const now = state.audioCtx.currentTime;
+      const osc = state.audioCtx.createOscillator();
+      const gain = state.audioCtx.createGain();
+
+      osc.connect(gain);
+      gain.connect(state.audioCtx.destination);
+
+      if (kind === "start") {
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(260, now);
+        osc.frequency.exponentialRampToValueAtTime(520, now + 0.14);
+        gain.gain.setValueAtTime(0.09, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+        osc.start(now);
+        osc.stop(now + 0.19);
+      } else if (kind === "latch") {
+        osc.type = "square";
+        osc.frequency.setValueAtTime(190, now);
+        osc.frequency.exponentialRampToValueAtTime(115, now + 0.08);
+        gain.gain.setValueAtTime(0.05, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+        osc.start(now);
+        osc.stop(now + 0.1);
+      } else {
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(420, now);
+        osc.frequency.exponentialRampToValueAtTime(290, now + 0.05);
+        gain.gain.setValueAtTime(0.06, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+        osc.start(now);
+        osc.stop(now + 0.07);
+      }
+    } catch (_) {
+      // Ignore audio errors if blocked by browser autoplay policy
+    }
   }
 
   /**
@@ -157,6 +444,10 @@
   }
 
   function handlePointerDown(event) {
+    if (state.screen !== "playing") {
+      return;
+    }
+
     state.canvas.focus();
     const pt = getCanvasCoords(event);
 
@@ -164,6 +455,7 @@
     if (hitNode) {
       state.caliper.draggingNode = hitNode;
       state.canvas.setPointerCapture(event.pointerId);
+      playWorkshopSound("click");
       return;
     }
 
@@ -173,6 +465,10 @@
   }
 
   function handlePointerMove(event) {
+    if (state.screen !== "playing") {
+      return;
+    }
+
     const pt = getCanvasCoords(event);
 
     if (state.caliper.draggingNode) {
@@ -204,12 +500,31 @@
   }
 
   function handleWheel(event) {
+    if (state.screen !== "playing") {
+      return;
+    }
+
     event.preventDefault();
     const step = event.deltaY < 0 ? 5 : -5;
     adjustApertureSymmetrically(step);
   }
 
   function handleKeyDown(event) {
+    if (event.key === "Escape") {
+      if (state.screen === "menu" && state.activeModal) {
+        playWorkshopSound("click");
+        closeModals();
+      } else if (state.screen === "playing") {
+        playWorkshopSound("click");
+        setScreen("menu");
+      }
+      return;
+    }
+
+    if (state.screen !== "playing") {
+      return;
+    }
+
     if (event.key === "ArrowUp" || event.key === "w" || event.key === "W") {
       event.preventDefault();
       adjustApertureSymmetrically(6);
@@ -250,6 +565,7 @@
   function toggleDiverterRoute() {
     state.diverter.route =
       state.diverter.route === "upper" ? "lower" : "upper";
+    playWorkshopSound("latch");
   }
 
   function updateDraggedNode(pointerY) {
@@ -330,9 +646,12 @@
    * @param {number} dt - Delta time in seconds
    */
   function update(dt) {
+    const shift = LEVEL_SHIFTS[state.selectedLevel] || LEVEL_SHIFTS[1];
+    const speedFactor = shift.speedMultiplier;
+
     state.elapsedTime += dt;
-    state.beltOffset = (state.beltOffset + BELT_SPEED * dt) % 32;
-    state.gearAngle = (state.gearAngle + dt * 0.85) % (Math.PI * 2);
+    state.beltOffset = (state.beltOffset + BELT_SPEED * speedFactor * dt) % 32;
+    state.gearAngle = (state.gearAngle + dt * 0.85 * speedFactor) % (Math.PI * 2);
 
     // Smooth mechanical easing for the sorting diverter blade
     const targetAngle = state.diverter.route === "upper" ? -0.46 : 0.44;
@@ -1686,7 +2005,9 @@
 
   function drawWarmLightingAndAtmosphere(ctx) {
     const lamps = [278, 572, 922];
-    const flicker = 0.94 + Math.sin(state.elapsedTime * 3.2) * 0.04;
+    const flicker = state.settings.highAtmosphere
+      ? 0.94 + Math.sin(state.elapsedTime * 3.2) * 0.04
+      : 0.96;
 
     ctx.save();
 
@@ -1734,12 +2055,14 @@
       ctx.stroke();
     }
 
-    // Floating illuminated textile dust motes
-    for (const mote of state.dustMotes) {
-      ctx.fillStyle = `rgba(255, 224, 165, ${mote.alpha})`;
-      ctx.beginPath();
-      ctx.arc(mote.x, mote.y, mote.radius, 0, Math.PI * 2);
-      ctx.fill();
+    // Floating illuminated textile dust motes (toggled via Settings)
+    if (state.settings.highAtmosphere) {
+      for (const mote of state.dustMotes) {
+        ctx.fillStyle = `rgba(255, 224, 165, ${mote.alpha})`;
+        ctx.beginPath();
+        ctx.arc(mote.x, mote.y, mote.radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
 
     // Subtle atmospheric workshop edge vignette

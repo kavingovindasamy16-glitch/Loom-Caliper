@@ -6,25 +6,24 @@
 
 ```text
 Loom Caliper/
-  index.html    # Main HTML5 page containing the 1200x700 Canvas
-  style.css     # Responsive layout, dark walnut frame, and control hint styling
-  game.js       # Modular Canvas 2D workshop renderer, interactive caliper/diverter, and loop
-  assets/       # Reserved for future Phase 3+ sprites, textures, or audio
+  index.html    # Main HTML5 page with 1200x700 Canvas, Main Menu, modals & HUD
+  style.css     # Responsive weaving-loft theme and menu/modal styling
+  game.js       # Modular Canvas renderer, menu controller, audio synth & loop
+  assets/       # Reserved for future sprites, textures, or audio
   README.md     # Project overview and local run instructions
 ```
 
-## Phase 2 Implemented Features
+## Implemented Phases
 
-- **Complete 1200 × 700 Landscape Workshop Environment** with responsive aspect-ratio scaling.
-- **Traditional Tapestry Weaving Workshop**: planked wooden walls with oak wainscoting, perspective oak floorboards, arched sunlit window with dye bottles, hanging geometric tapestry banner, upright tapestry loom with rocking shuttle, spinning iron flywheel & leather belt drive, meshed brass gears, yarn spool creel, background threads, copper pipes, and warm hanging brass pendant lamps with floating dust motes.
-- **Left Side**: Riveted cast-iron & copper **Incoming Entry Gate**, **Incoming Conveyor Belt**, and animated brass/iron rollers.
-- **Center**: Cast-iron pedestal, illuminated **Measurement Zone**, **Large Adjustable Two-Node Shuttle-Weft Caliper**, machined steel **Metal Measuring Jaws**, and graduated **Brass & Ivory Measurement Scale**.
-- **Right Side**: Interactive Y-junction **Sorting Diverter**, **Upper Output Conveyor**, **Lower Output Conveyor**, **Left Output Chute (Coarse Weft)**, and **Right Output Chute (Fine Warp)** with woven catch baskets.
+### Phase 1 & Phase 2 — Tapestry Workshop Environment
+- **1200 × 700 Landscape Canvas** with responsive scaling inside a warm oak-and-brass frame.
+- **Tapestry Weaving Workshop**: Wooden walls with oak wainscoting, perspective oak floorboards, sunlit arched window, hanging tapestry banner, upright tapestry loom with rocking shuttle, flywheel & belt drive, meshed brass gears, background threads, copper conduit pipes, and hanging brass pendant lamps with dust motes.
+- **Interactive Caliper & Sorting Bench**: Left-side incoming entry gate and conveyor, central measurement stage with adjustable two-node shuttle-weft caliper (`N1` / `N2`) and graduated scale, and right-side sorting diverter feeding upper/lower output conveyors into Left (`COARSE WEFT`) and Right (`FINE WARP`) output chutes.
 
-## Interactive Controls (Phase 2)
-
-- **Drag Nodes `N1` / `N2`**, **Scroll Mouse Wheel**, or press **`↑` / `↓`** (`W` / `S`) to adjust the caliper aperture.
-- **Click the Sorting Diverter** or press **`Space` / `←` / `→`** to toggle between the Upper Output Conveyor (`RIGHT CHUTE`) and Lower Output Conveyor (`LEFT CHUTE`).
+### Phase 3 — Main Menu
+- **Animated Workshop Backdrop**: The live tapestry workshop animates continuously behind the menu.
+- **Main Menu Navigation**: Prominent **LOOM CALIPER** title crest with **Play**, **Level Selection** (3 workshop shifts), **How to Play**, **Settings** (sound, dust/lighting atmosphere, control hints, reset defaults), and **Sound ON/OFF** toggle powered by Web Audio API mechanical feedback.
+- **In-Game HUD**: Quick **Sound** toggle and **Menu** return button (or press `Escape`).
 
 ## How to Run Locally
 
