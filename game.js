@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * Loom Caliper - Phase 2..11: Workshop, Menu, HUD, Caliper & Levels 1–2
+ * Loom Caliper - Phase 2..12: Workshop, Menu, HUD, Caliper & Levels 1–3
  * ============================================================================
  * Single-screen 1200x700 Canvas environment featuring:
  *  - Phase 3 Main Menu with Level Selection, How to Play, Settings & Sound
@@ -8,7 +8,9 @@
  *  - Phase 5 Horizontal Two-Jaw Shuttle-Weft Caliper
  *  - Phase 10 Level 1: Beginner Weaver (15 parts, 80% accuracy, Easy, No Hazards)
  *  - Phase 11 Level 2: Thread Pressure (20 parts, 85% accuracy, Medium, Moving
- *    Warp Thread hazards with collision handling & scoring impact)
+ *    Warp Thread hazards)
+ *  - Phase 12 Level 3: Precision Workshop (25 parts, 88% accuracy, Hard,
+ *    Narrow / Medium / Wide part categories with per-category tolerances)
  *  - Wooden workshop walls, perspective planked floor, warm industrial lighting,
  *    decorative tapestry banners, textile threads, and mechanical drive systems
  *  - Left Side: Incoming parts entry hopper, incoming conveyor & animated rollers
@@ -63,7 +65,55 @@
       hasThreadHazards: true,
       beginnerWidths: [18, 22, 26, 30, 34, 38, 42, 46, 50, 54, 58, 62, 66],
     },
+    3: {
+      id: 3,
+      tag: "LEVEL 3",
+      name: "Precision Workshop",
+      difficulty: "Hard",
+      hazards: "3 Categories & Warp Threads",
+      speedMultiplier: 1.45,
+      durationSeconds: 195,
+      totalSupply: 25,
+      targetQuota: 22,
+      requiredAccuracy: 88,
+      targetWidthMm: 38,
+      toleranceMm: 1.5,
+      hasThreadHazards: true,
+      hazardSpeedMultiplier: 1.15,
+      useCategories: true,
+    },
   };
+
+  // Phase 12: Three distinct part categories for Level 3 with custom tolerances
+  const PART_CATEGORIES = [
+    {
+      id: "narrow",
+      label: "Narrow",
+      shortTag: "NRW",
+      minMm: 14,
+      maxMm: 27,
+      toleranceMm: 1.0,
+      badgeColor: "#8ed4ff",
+    },
+    {
+      id: "medium",
+      label: "Medium",
+      shortTag: "MED",
+      minMm: 30,
+      maxMm: 49,
+      toleranceMm: 1.5,
+      badgeColor: "#f3cf72",
+    },
+    {
+      id: "wide",
+      label: "Wide",
+      shortTag: "WID",
+      minMm: 52,
+      maxMm: 72,
+      toleranceMm: 2.0,
+      badgeColor: "#df9d64",
+    },
+  ];
 
   // Horizontal two-jaw caliper mechanical limits & millimeter calibration
   const CALIPER_CFG = {
@@ -580,7 +630,15 @@
       `${shift.difficulty} \u2022 ${shift.hazards}`;
     state.ui.btnBeginLevel.textContent = `Start Level ${shift.id}`;
 
-    if (shift.hasThreadHazards) {
+    if (shift.useCategories) {
+      state.ui.introLead.textContent =
+        "Precision mastery! Measure 25 parts across three width categories, each with its own strict tolerance limit and moving warp threads.";
+      state.ui.introSteps.innerHTML = [
+        "<li><strong>3 Part Categories:</strong> <strong>Narrow</strong> (14–27 mm, &plusmn;1.0 mm), <strong>Medium</strong> (30–49 mm, &plusmn;1.5 mm), and <strong>Wide</strong> (52–72 mm, &plusmn;2.0 mm).</li>",
+        "<li>Watch the active <strong>Category &amp; Tolerance</strong> badge on the measurement stage and dial in the exact millimeter width.</li>",
+        `<li>Reach at least <strong>${shift.requiredAccuracy}% accuracy (${shift.targetQuota}+ of ${shift.totalSupply})</strong> while avoiding brisk moving warp threads across the exit lanes.</li>`,
+      ].join("");
+    } else if (shift.hasThreadHazards) {
       state.ui.introLead.textContent =
         "Tension is rising in the weaving loft! Watch the moving warp threads across the exit lanes while keeping precision high.";
       state.ui.introSteps.innerHTML = [
@@ -640,14 +698,20 @@
 
     state.ui.menuSelectedShift.innerHTML =
       `Active Level: <strong>${shift.tag} &mdash; ${shift.name}</strong>`;
+    if (state.ui.btnStartSelectedLevel) {
+      state.ui.btnStartSelectedLevel.textContent = `Start Level ${shift.id}`;
+    }
     state.gameplay.toleranceMm = getActiveToleranceMm();
     syncCaliperToGameState(false);
     updateHUD();
   }
 
-  function getActiveToleranceMm() {
+  function getActiveToleranceMm(part = getMeasuringPart()) {
     if (state.settings.toleranceOverrideMm !== null) {
       return state.settings.toleranceOverrideMm;
+    }
+    if (part && part.categoryToleranceMm != null) {
+      return part.categoryToleranceMm;
     }
     const shift = LEVEL_SHIFTS[state.selectedLevel] || LEVEL_SHIFTS[1];
     return shift.toleranceMm;
@@ -1391,8 +1455,6 @@
 
     state.gameplay.partsSpawned += 1;
     const shift = LEVEL_SHIFTS[state.selectedLevel] || LEVEL_SHIFTS[1];
-    const bp =
-      PART_BLUEPRINTS[Math.floor(Math.random() * PART_BLUEPRINTS.length)];
     const accents = [
       PALETTE.crimson,
       PALETTE.indigo,
@@ -1402,17 +1464,42 @@
     ];
     const accent = accents[Math.floor(Math.random() * accents.length)];
 
-    // Select beginner-friendly widths from shift.beginnerWidths matching blueprint bounds
-    const validWidths = (shift.beginnerWidths || []).filter(
-      (w) => w >= bp.minMm && w <= bp.maxMm
-    );
-    let widthMm = validWidths.length
-      ? validWidths[Math.floor(Math.random() * validWidths.length)]
-      : bp.minMm + Math.floor(Math.random() * (bp.maxMm - bp.minMm + 1));
+    let bp;
+    let widthMm;
+    let categoryMeta = null;
 
-    if (widthMm === state.parts.lastWidthMm && validWidths.length > 1) {
-      const idx = validWidths.indexOf(widthMm);
-      widthMm = validWidths[(idx + 1) % validWidths.length];
+    if (shift.useCategories) {
+      // Cycle/balance across Narrow, Medium, and Wide categories in Level 3
+      const catIndex =
+        (state.gameplay.partsSpawned - 1 + Math.floor(Math.random() * 2)) %
+        PART_CATEGORIES.length;
+      categoryMeta = PART_CATEGORIES[catIndex];
+
+      const compatibleBps = PART_BLUEPRINTS.filter(
+        (item) =>
+          item.maxMm >= categoryMeta.minMm && item.minMm <= categoryMeta.maxMm
+      );
+      bp = compatibleBps[Math.floor(Math.random() * compatibleBps.length)];
+
+      const lowMm = Math.max(categoryMeta.minMm, bp.minMm);
+      const highMm = Math.min(categoryMeta.maxMm, bp.maxMm);
+      widthMm = lowMm + Math.floor(Math.random() * (highMm - lowMm + 1));
+      if (widthMm === state.parts.lastWidthMm && highMm > lowMm) {
+        widthMm = widthMm + 1 <= highMm ? widthMm + 1 : widthMm - 1;
+      }
+    } else {
+      bp = PART_BLUEPRINTS[Math.floor(Math.random() * PART_BLUEPRINTS.length)];
+      const validWidths = (shift.beginnerWidths || []).filter(
+        (w) => w >= bp.minMm && w <= bp.maxMm
+      );
+      widthMm = validWidths.length
+        ? validWidths[Math.floor(Math.random() * validWidths.length)]
+        : bp.minMm + Math.floor(Math.random() * (bp.maxMm - bp.minMm + 1));
+
+      if (widthMm === state.parts.lastWidthMm && validWidths.length > 1) {
+        const idx = validWidths.indexOf(widthMm);
+        widthMm = validWidths[(idx + 1) % validWidths.length];
+      }
     }
     state.parts.lastWidthMm = widthMm;
 
@@ -1421,6 +1508,10 @@
       id: state.parts.nextId++,
       type: bp.type,
       name: bp.name,
+      categoryLabel: categoryMeta ? categoryMeta.label : null,
+      categoryShort: categoryMeta ? categoryMeta.shortTag : null,
+      categoryToleranceMm: categoryMeta ? categoryMeta.toleranceMm : null,
+      categoryColor: categoryMeta ? categoryMeta.badgeColor : null,
       widthMm,
       widthPx,
       heightPx: bp.heightPx,
@@ -1447,9 +1538,14 @@
       return;
     }
 
+    const shift = LEVEL_SHIFTS[state.selectedLevel] || LEVEL_SHIFTS[1];
+    const hazardSpeedMult = shift.hazardSpeedMultiplier || 1.0;
+
     for (const thread of state.hazards.threads) {
       const wave =
-        (Math.sin(state.elapsedTime * thread.speed + thread.phase) + 1) * 0.5;
+        (Math.sin(state.elapsedTime * thread.speed * hazardSpeedMult + thread.phase) +
+          1) *
+        0.5;
       thread.hazardY = thread.minY + wave * (thread.maxY - thread.minY);
       thread.isDangerous =
         thread.hazardY >= thread.dangerMinY &&
@@ -2675,7 +2771,24 @@
     drawRivet(ctx, 470, 542, 4);
     drawRivet(ctx, 692, 542, 4);
 
-    drawLabelPlaque(ctx, 466, 240, 140, 18, "MEASUREMENT ZONE", 9);
+    drawLabelPlaque(ctx, 466, 240, 134, 18, "MEASUREMENT ZONE", 8.8);
+
+    // Phase 12: Display active part category & tolerance in Measurement Zone
+    const measuringPart = getMeasuringPart();
+    if (measuringPart && measuringPart.categoryLabel) {
+      const catTol = getActiveToleranceMm(measuringPart);
+      drawLabelPlaque(
+        ctx,
+        604,
+        240,
+        92,
+        18,
+        `${measuringPart.categoryLabel.toUpperCase()} \u00b1${catTol.toFixed(1)}`,
+        8.5,
+        null,
+        measuringPart.categoryColor || PALETTE.brassBright
+      );
+    }
 
     ctx.restore();
   }
@@ -2820,7 +2933,9 @@
       !measuringPart &&
       state.gameplay.partsProcessed >= state.gameplay.totalSupply;
     const targetBadgeText = measuringPart
-      ? `${measuringPart.name.toUpperCase()} \u2022 ${targetMm.toFixed(1)} mm (\u00b1${tolMm.toFixed(1)})`
+      ? measuringPart.categoryLabel
+        ? `${measuringPart.categoryLabel.toUpperCase()} \u2022 ${targetMm.toFixed(1)} mm (\u00b1${tolMm.toFixed(1)} mm)`
+        : `${measuringPart.name.toUpperCase()} \u2022 ${targetMm.toFixed(1)} mm (\u00b1${tolMm.toFixed(1)})`
       : supplyComplete
         ? `SUPPLY COMPLETE \u2022 TARGET ${state.gameplay.acceptedCount}/${shift.targetQuota}`
         : `AWAITING PART (\u00b1${tolMm.toFixed(1)} mm)`;
@@ -3654,21 +3769,24 @@
       }
     }
 
-    // Stamp actual millimeter width tag above incoming/measuring parts
+    // Stamp category & actual millimeter width tag above incoming/measuring parts
     if (part.phase !== "exiting") {
       ctx.font = "bold 9px Georgia, serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "bottom";
-      ctx.fillStyle = "rgba(18, 11, 7, 0.85)";
-      const tagW = 36;
+      ctx.fillStyle = "rgba(18, 11, 7, 0.88)";
+      const tagText = part.categoryShort
+        ? `${part.categoryShort} ${part.widthMm}mm`
+        : `${part.widthMm}mm`;
+      const tagW = part.categoryShort ? 58 : 36;
       const tagX = x + w / 2 - tagW / 2;
       drawRoundedRect(ctx, tagX, top - 16, tagW, 13, 3);
       ctx.fill();
       ctx.fillStyle =
         part.phase === "measuring" && state.gameplay.inTolerance
           ? "#6ee08e"
-          : PALETTE.brassBright;
-      ctx.fillText(`${part.widthMm}mm`, x + w / 2, top - 4.5);
+          : part.categoryColor || PALETTE.brassBright;
+      ctx.fillText(tagText, x + w / 2, top - 4.5);
     }
 
     ctx.restore();

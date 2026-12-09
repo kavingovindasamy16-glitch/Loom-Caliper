@@ -6,9 +6,9 @@
 
 ```text
 Loom Caliper/
-  index.html    # Main HTML5 page with 1200x700 Canvas, Menu, HUD & Level 1–2 screens
+  index.html    # Main HTML5 page with 1200x700 Canvas, Menu, HUD & Levels 1–3 screens
   style.css     # Responsive weaving-loft theme, modals, HUD & result overlays
-  game.js       # Modular Canvas renderer, caliper, parts, hazards & Levels 1–2 logic
+  game.js       # Modular Canvas renderer, caliper, parts, hazards & Levels 1–3 logic
   assets/       # Reserved for future sprites, textures, or audio
   README.md     # Project overview and local run instructions
 ```
@@ -24,8 +24,14 @@ Loom Caliper/
 - `15` parts, `80%` required accuracy (`12+` accepted), `Easy` difficulty, `None` hazards, beginner `4 mm`-stepped widths, intro briefing, Victory (`>= 80%`) and Retry (`< 80%`) screens.
 
 ### Phase 11 — Level 2: Thread Pressure
-- **Specs**: Level 2 (`Thread Pressure`), `20` total parts, `85%` required accuracy (`17+` accepted), `Medium` difficulty, `Moving warp threads` hazards.
-- **Moving Warp Thread Hazards**: Two smoothly oscillating warp-thread shuttles sweep across the right-side exit lanes with visible `CLEAR` / `HAZARD` indicators; colliding parts suffer a `-50 PTS` snag and spoil accepted weaves into the **REJECTED** chute.
+- `20` parts, `85%` required accuracy (`17+` accepted), `Medium` difficulty, moving warp thread hazards across the exit lanes with spark collisions, `-50 PTS` snag penalties, and spoiled-part rerouting.
+
+### Phase 12 — Level 3: Precision Workshop
+- **Specs**: Level 3 (`Precision Workshop`), `25` total parts, `88%` required accuracy (`22+` accepted), `Hard` difficulty, `3` part categories + brisk moving warp threads.
+- **Three Part Categories & Per-Category Tolerances**:
+  - **Narrow** (`14–27 mm`): `±1.0 mm` tolerance (`NRW`)
+  - **Medium** (`30–49 mm`): `±1.5 mm` tolerance (`MED`)
+  - **Wide** (`52–72 mm`): `±2.0 mm` tolerance (`WID`)
 
 ## How to Run Locally
 
