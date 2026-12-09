@@ -467,6 +467,32 @@ body {
   color: #70e292;
 }
 
+.result-card.is-master-victory {
+  background: linear-gradient(165deg, rgba(84, 34, 24, 0.97), rgba(28, 15, 10, 0.99));
+  border: 2.5px solid var(--brass-highlight);
+  box-shadow:
+    0 0 36px rgba(243, 207, 114, 0.35),
+    0 24px 60px rgba(0, 0, 0, 0.9);
+}
+
+.result-card.is-master-victory h2,
+.result-card.is-master-victory .crest-emblem {
+  color: var(--brass-highlight);
+  text-shadow: 0 0 18px rgba(243, 207, 114, 0.45);
+}
+
+.master-seal {
+  margin-bottom: 6px;
+  padding: 5px 16px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  color: #241405;
+  background: linear-gradient(180deg, #ffe799, #d49a35);
+  box-shadow: 0 0 16px rgba(245, 214, 130, 0.55);
+}
+
 .result-card.is-retry {
   border-color: rgba(255, 142, 114, 0.75);
 }
@@ -719,6 +745,12 @@ body {
   background: linear-gradient(180deg, rgba(44, 27, 17, 0.95), rgba(24, 14, 9, 0.98));
   border: 1.5px solid rgba(217, 164, 65, 0.35);
   transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.level-card-master {
+  grid-column: 1 / -1;
+  border-color: rgba(217, 164, 65, 0.55);
+  background: linear-gradient(160deg, rgba(66, 28, 19, 0.96), rgba(26, 14, 10, 0.98));
 }
 
 .level-card:hover,

@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * Loom Caliper - Phase 2..13: Workshop, Menu, HUD, Caliper & Levels 1–4
+ * Loom Caliper - Phase 2..14: Workshop, Menu, HUD, Caliper & Levels 1–5
  * ============================================================================
  * Single-screen 1200x700 Canvas environment featuring:
  *  - Phase 3 Main Menu with Level Selection, How to Play, Settings & Sound
@@ -11,6 +11,8 @@
  *  - Phase 12 Level 3: Precision Workshop (25 parts, 88% accuracy, Hard)
  *  - Phase 13 Level 4: Tangled Loom Emergency (30 parts, 90% accuracy, Very
  *    Hard, 4 multi-pattern warp threads with nearby hazard warnings)
+ *  - Phase 14 Level 5: Master Weaver Challenge (40 parts, 92% accuracy, Expert,
+ *    all warp hazards, 3 categories, 0.5 mm widths & progressive surge)
  *  - Wooden workshop walls, perspective planked floor, warm industrial lighting,
  *    decorative tapestry banners, textile threads, and mechanical drive systems
  *  - Left Side: Incoming parts entry hopper, incoming conveyor & animated rollers
@@ -100,6 +102,31 @@
       useEmergencyThreads: true,
       useCategories: true,
       categoryToleranceScale: 0.85,
+    },
+    5: {
+      id: 5,
+      tag: "LEVEL 5",
+      name: "Master Weaver Challenge",
+      durationSeconds: 320,
+      speedMultiplier: 1.32,
+      maxSpeedBoost: 0.48,
+      difficulty: "Expert",
+      hazards: "All Warp Hazards + Surge",
+      totalSupply: 40,
+      targetQuota: 37,
+      requiredAccuracy: 92,
+      targetWidthMm: 42,
+      toleranceMm: 1.2,
+      hasThreadHazards: true,
+      hazardSpeedMultiplier: 1.05,
+      maxHazardBoost: 0.38,
+      useEmergencyThreads: true,
+      useCategories: true,
+      categoryToleranceScale: 0.8,
+      minCategoryToleranceMm: 0.8,
+      allowHalfMm: true,
+      progressiveDifficulty: true,
+      isMasterChallenge: true,
     },
   };
 
@@ -289,10 +316,11 @@
       hovered: false,
     },
 
-    // Phase 11 & 13: Moving warp thread hazards (Levels 2–4)
+    // Phase 11, 13 & 14: Moving warp thread hazards (Levels 2–5)
     hazards: {
       enabled: false,
       snagCount: 0,
+      waveTime: 0,
       threads: [],
       sparks: [],
     },
@@ -385,6 +413,7 @@
       btnIntroMenu: document.getElementById("btnIntroMenu"),
       levelResultOverlay: document.getElementById("levelResultOverlay"),
       resultCard: document.getElementById("resultCard"),
+      resultMasterSeal: document.getElementById("resultMasterSeal"),
       resultBadge: document.getElementById("resultBadge"),
       resultHeading: document.getElementById("resultHeading"),
       resultMessage: document.getElementById("resultMessage"),
@@ -618,7 +647,15 @@
       `${shift.difficulty} \u2022 ${shift.hazards}`;
     state.ui.btnBeginLevel.textContent = `Start Level ${shift.id}`;
 
-    if (shift.useEmergencyThreads) {
+    if (shift.isMasterChallenge) {
+      state.ui.introLead.textContent =
+        "The Master Weaver Trial: calibrate 40 intricate parts across half-millimeter sizes while all four warp hazards accelerate throughout the shift.";
+      state.ui.introSteps.innerHTML = [
+        `<li>Inspect all <strong>${shift.totalSupply} three-category parts</strong> (including <strong>0.5 mm precision widths</strong>; hold <strong>Shift + &larr;/&rarr;</strong> for 0.5 mm fine steps) with tightened tolerances (&plusmn;0.8 to &plusmn;1.6 mm).</li>`,
+        "<li><strong>All 4 Thread Patterns + Loom Surge:</strong> Sine, Triangle, Pulse, and Bounce threads speed up smoothly alongside conveyor flow as your parts count rises.</li>",
+        `<li>Reach at least <strong>${shift.requiredAccuracy}% accuracy (${shift.targetQuota}+ accepted)</strong> to claim the Master Weaver seal.</li>`,
+      ].join("");
+    } else if (shift.useEmergencyThreads) {
       state.ui.introLead.textContent =
         "Emergency on the main loom! Four warp threads with distinct movement patterns sweep across both exit lanes while strict tolerances apply.";
       state.ui.introSteps.innerHTML = [
@@ -752,6 +789,7 @@
 
     state.hazards.enabled = Boolean(shift.hasThreadHazards);
     state.hazards.snagCount = 0;
+    state.hazards.waveTime = 0;
     state.hazards.sparks = [];
     state.hazards.threads = buildHazardThreads(shift);
 
@@ -889,15 +927,29 @@
     state.caliper.keysHeld.left = false;
     state.caliper.keysHeld.right = false;
 
+    const isMasterVictory = Boolean(victory && shift.isMasterChallenge);
     state.ui.resultCard.classList.toggle("is-victory", victory);
+    state.ui.resultCard.classList.toggle("is-master-victory", isMasterVictory);
     state.ui.resultCard.classList.toggle("is-retry", !victory);
+    if (state.ui.resultMasterSeal) {
+      state.ui.resultMasterSeal.hidden = !isMasterVictory;
+    }
 
     if (victory) {
-      state.ui.resultBadge.textContent = `${shift.tag} COMPLETE \u2022 VICTORY!`;
-      state.ui.resultHeading.textContent = `${shift.name} Passed`;
-      state.ui.resultMessage.textContent =
-        `Splendid weaving! You processed all ${totalSupply} parts with ${accuracy}% accuracy (required: ${shift.requiredAccuracy}%).`;
-      state.ui.btnResultRetry.textContent = "Play Again";
+      if (isMasterVictory) {
+        state.ui.resultBadge.textContent =
+          "\u2605 MASTER WEAVER VICTORY \u2022 ALL 5 LEVELS CONQUERED \u2605";
+        state.ui.resultHeading.textContent = "Master Weaver Crowned!";
+        state.ui.resultMessage.textContent =
+          `Grand mastery! You conquered all ${totalSupply} expert weave parts across every warp hazard at ${accuracy}% accuracy (${acceptedCount} accepted, required: ${shift.requiredAccuracy}%).`;
+        state.ui.btnResultRetry.textContent = "Replay Challenge";
+      } else {
+        state.ui.resultBadge.textContent = `${shift.tag} COMPLETE \u2022 VICTORY!`;
+        state.ui.resultHeading.textContent = `${shift.name} Passed`;
+        state.ui.resultMessage.textContent =
+          `Splendid weaving! You processed all ${totalSupply} parts with ${accuracy}% accuracy (required: ${shift.requiredAccuracy}%).`;
+        state.ui.btnResultRetry.textContent = "Play Again";
+      }
       playWorkshopSound("start");
     } else {
       state.ui.resultBadge.textContent =
@@ -1226,13 +1278,15 @@
     if (event.key === "ArrowLeft" || event.key === "a" || event.key === "A") {
       event.preventDefault();
       if (!state.caliper.keysHeld.left) {
-        setCaliperTargetWidthMm(state.caliper.targetWidthMm - 1);
+        const stepMm = event.shiftKey ? 0.5 : 1;
+        setCaliperTargetWidthMm(state.caliper.targetWidthMm - stepMm);
       }
       state.caliper.keysHeld.left = true;
     } else if (event.key === "ArrowRight" || event.key === "d" || event.key === "D") {
       event.preventDefault();
       if (!state.caliper.keysHeld.right) {
-        setCaliperTargetWidthMm(state.caliper.targetWidthMm + 1);
+        const stepMm = event.shiftKey ? 0.5 : 1;
+        setCaliperTargetWidthMm(state.caliper.targetWidthMm + stepMm);
       }
       state.caliper.keysHeld.right = true;
     } else if (event.key === " ") {
@@ -1347,7 +1401,13 @@
     }
 
     const shift = LEVEL_SHIFTS[state.selectedLevel] || LEVEL_SHIFTS[1];
-    const speedFactor = shift.speedMultiplier;
+    const progressRatio =
+      state.gameplay.totalSupply > 0
+        ? clamp(state.gameplay.partsProcessed / state.gameplay.totalSupply, 0, 1)
+        : 0;
+    const speedFactor =
+      shift.speedMultiplier +
+      (shift.progressiveDifficulty ? progressRatio * (shift.maxSpeedBoost || 0) : 0);
     const isPlayingActive =
       state.screen === "playing" && state.gameplay.stage === "active";
 
@@ -1461,16 +1521,8 @@
     let widthMm;
     let categoryMeta = null;
 
-    if (shift.useEmergencyThreads) {
-      state.ui.introLead.textContent =
-        "Emergency on the main loom! Four warp threads with distinct movement patterns sweep across both exit lanes while strict tolerances apply.";
-      state.ui.introSteps.innerHTML = [
-        `<li>Measure all <strong>${shift.totalSupply} multi-category parts</strong> accurately to achieve at least <strong>${shift.requiredAccuracy}% accuracy (${shift.targetQuota}+ accepted)</strong>.</li>`,
-        "<li><strong>4 Multi-Pattern Threads:</strong> Sine, Triangle, Pulse, and Bounce warp shuttles sweep across Upper and Lower exit conveyors.</li>",
-        "<li>Watch the <strong>WARN</strong> / <strong>HAZARD</strong> beacons and nearby alert rings—wait for an <strong>EXIT CLEAR</strong> window before releasing!</li>",
-      ].join("");
-    } else if (shift.useCategories) {
-      // Cycle/balance across Narrow, Medium, and Wide categories in Level 3
+    if (shift.useCategories) {
+      // Cycle/balance across Narrow, Medium, and Wide categories (Levels 3–5)
       const catIndex =
         (state.gameplay.partsSpawned - 1 + Math.floor(Math.random() * 2)) %
         PART_CATEGORIES.length;
@@ -1484,9 +1536,17 @@
 
       const lowMm = Math.max(categoryMeta.minMm, bp.minMm);
       const highMm = Math.min(categoryMeta.maxMm, bp.maxMm);
-      widthMm = lowMm + Math.floor(Math.random() * (highMm - lowMm + 1));
-      if (widthMm === state.parts.lastWidthMm && highMm > lowMm) {
-        widthMm = widthMm + 1 <= highMm ? widthMm + 1 : widthMm - 1;
+      if (shift.allowHalfMm) {
+        const halfSteps = Math.max(0, Math.round((highMm - lowMm) * 2));
+        widthMm = lowMm + Math.floor(Math.random() * (halfSteps + 1)) * 0.5;
+        if (widthMm === state.parts.lastWidthMm && halfSteps > 0) {
+          widthMm = widthMm + 0.5 <= highMm ? widthMm + 0.5 : widthMm - 0.5;
+        }
+      } else {
+        widthMm = lowMm + Math.floor(Math.random() * (highMm - lowMm + 1));
+        if (widthMm === state.parts.lastWidthMm && highMm > lowMm) {
+          widthMm = widthMm + 1 <= highMm ? widthMm + 1 : widthMm - 1;
+        }
       }
     } else {
       bp = PART_BLUEPRINTS[Math.floor(Math.random() * PART_BLUEPRINTS.length)];
@@ -1505,8 +1565,9 @@
     state.parts.lastWidthMm = widthMm;
 
     const catScale = shift.categoryToleranceScale || 1.0;
+    const minTolFloor = shift.minCategoryToleranceMm || 1.0;
     const resolvedCategoryTol = categoryMeta
-      ? Math.max(1.0, Math.round(categoryMeta.toleranceMm * catScale * 10) / 10)
+      ? Math.max(minTolFloor, Math.round(categoryMeta.toleranceMm * catScale * 10) / 10)
       : null;
 
     const widthPx = widthMm * CALIPER_CFG.pxPerMm;
@@ -1677,7 +1738,7 @@
   }
 
   /**
-   * Phase 11 & 13: Smoothly animates moving warp thread hazards & nearby alerts.
+   * Phase 11, 13 & 14: Smoothly animates moving warp thread hazards & nearby alerts.
    */
   function updateHazards(dt) {
     if (!state.hazards.enabled) {
@@ -1685,7 +1746,15 @@
     }
 
     const shift = LEVEL_SHIFTS[state.selectedLevel] || LEVEL_SHIFTS[1];
-    const hazardSpeedMult = shift.hazardSpeedMultiplier || 1.0;
+    const progressRatio =
+      state.gameplay.totalSupply > 0
+        ? clamp(state.gameplay.partsProcessed / state.gameplay.totalSupply, 0, 1)
+        : 0;
+    const hazardSpeedMult =
+      (shift.hazardSpeedMultiplier || 1.0) +
+      (shift.progressiveDifficulty ? progressRatio * (shift.maxHazardBoost || 0) : 0);
+    // Integrate scaled waveTime smoothly so mid-shift acceleration never causes phase jumps
+    state.hazards.waveTime += dt * hazardSpeedMult;
     const exitingParts = state.parts.items.filter(
       (p) => p.phase === "exiting" && !p.enteredChute && !p.hitHazard
     );
@@ -1693,8 +1762,8 @@
     for (const thread of state.hazards.threads) {
       const wave = computeThreadWave(
         thread.pattern,
-        state.elapsedTime,
-        thread.speed * hazardSpeedMult,
+        state.hazards.waveTime,
+        thread.speed,
         thread.phase
       );
       thread.hazardY = thread.minY + wave * (thread.maxY - thread.minY);
@@ -2953,6 +3022,26 @@
         8.5,
         null,
         measuringPart.categoryColor || PALETTE.brassBright
+      );
+    }
+
+    const activeShift = LEVEL_SHIFTS[state.selectedLevel] || LEVEL_SHIFTS[1];
+    if (activeShift.progressiveDifficulty && state.gameplay.stage === "active") {
+      const progressRatio =
+        state.gameplay.totalSupply > 0
+          ? clamp(state.gameplay.partsProcessed / state.gameplay.totalSupply, 0, 1)
+          : 0;
+      const surgePct = Math.round(progressRatio * 100);
+      drawLabelPlaque(
+        ctx,
+        506,
+        532,
+        150,
+        18,
+        `SURGE PACE +${surgePct}%`,
+        8.2,
+        null,
+        surgePct >= 65 ? "#f58c73" : PALETTE.brassBright
       );
     }
 

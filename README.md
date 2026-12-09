@@ -6,9 +6,9 @@
 
 ```text
 Loom Caliper/
-  index.html    # Main HTML5 page with 1200x700 Canvas, Menu, HUD & Levels 1–4 screens
-  style.css     # Responsive weaving-loft theme, modals, HUD & result overlays
-  game.js       # Modular Canvas renderer, caliper, parts, hazards & Levels 1–4 logic
+  index.html    # Main HTML5 page with 1200x700 Canvas, Menu, HUD & Levels 1–5 screens
+  style.css     # Responsive weaving-loft theme, modals, HUD & Master Victory styles
+  game.js       # Modular Canvas renderer, caliper, parts, hazards & Levels 1–5 logic
   assets/       # Reserved for future sprites, textures, or audio
   README.md     # Project overview and local run instructions
 ```
@@ -18,19 +18,22 @@ Loom Caliper/
 ### Core Workshop Systems (Phases 1–9)
 - **1200 × 700 Landscape Canvas** with responsive scaling, animated tapestry weaving workshop backdrop, Main Menu, Level Selection, How to Play, Settings, and Web Audio feedback.
 - **Live HUD & Resource Tracking**: Level number & name, Score, Remaining Time, Accuracy %, Supply remaining, Processed / Accepted / Rejected counts, Target progress bar, Pause/Resume (`P`), Restart, Sound, and Menu (`Escape`).
-- **Shuttle-Weft Caliper & Detection**: Horizontal two-jaw caliper (`10–80 mm`) with `←` / `→`, drag, rail-click, and scroll controls, millimeter difference readout, configurable tolerance, PASS → **ACCEPTED** / FAIL → **REJECTED** routing.
+- **Shuttle-Weft Caliper & Detection**: Horizontal two-jaw caliper (`10–80 mm`) with `←` / `→` (`Shift + ←/→` for `0.5 mm`), drag, rail-click, and scroll controls, millimeter difference readout, configurable tolerance, PASS → **ACCEPTED** / FAIL → **REJECTED** routing.
 
 ### Level 1 — Beginner Weaver (Phase 10)
-- `15` parts, `80%` required accuracy (`12+` accepted), `Easy` difficulty, `None` hazards, beginner `4 mm`-stepped widths.
+- `15` parts, `80%` required accuracy (`12+` accepted), `Easy` difficulty, `None` hazards.
 
 ### Level 2 — Thread Pressure (Phase 11)
 - `20` parts, `85%` required accuracy (`17+` accepted), `Medium` difficulty, `2` moving warp thread hazards.
 
 ### Level 3 — Precision Workshop (Phase 12)
-- `25` parts, `88%` required accuracy (`22+` accepted), `Hard` difficulty, `3` part categories (**Narrow** `±1.0 mm`, **Medium** `±1.5 mm`, **Wide** `±2.0 mm`) + brisk moving warp threads.
+- `25` parts, `88%` required accuracy (`22+` accepted), `Hard` difficulty, `3` part categories (**Narrow**, **Medium**, **Wide**) + moving warp threads.
 
 ### Level 4 — Tangled Loom Emergency (Phase 13)
-- `30` parts, `90%` required accuracy (`27+` accepted), `Very Hard` difficulty, `4` multi-pattern warp threads (`sine`, `triangle`, `pulse`, `bounce`), nearby hazard warning rings & exit beacons, and tightened multi-category tolerances.
+- `30` parts, `90%` required accuracy (`27+` accepted), `Very Hard` difficulty, `4` multi-pattern warp threads (`sine`, `triangle`, `pulse`, `bounce`) with nearby hazard warnings.
+
+### Level 5 — Master Weaver Challenge (Phase 14)
+- `40` parts, `92%` required accuracy (`37+` accepted), `Expert` difficulty, progressive belt & thread speed scaling across gameplay, `0.5 mm` precision widths across all 3 categories, all multi-pattern warp threads, and a special **Master Weaver** victory screen.
 
 ## How to Run Locally
 
