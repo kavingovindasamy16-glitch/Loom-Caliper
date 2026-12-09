@@ -201,6 +201,15 @@ body {
   color: #ff8e72;
 }
 
+.hud-collisions {
+  color: var(--parchment);
+}
+
+.hud-collisions.is-nonzero {
+  color: #ff7360;
+  text-shadow: 0 0 8px rgba(255, 92, 72, 0.45);
+}
+
 .hud-supply {
   color: var(--brass-highlight);
 }
@@ -409,7 +418,7 @@ body {
 }
 
 .result-stats {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 
 .spec-box {

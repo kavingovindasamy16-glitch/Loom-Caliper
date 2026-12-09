@@ -41,6 +41,11 @@ Loom Caliper/
 - **Level Selection** displays Locked/Unlocked/Cleared states and per-level best score & best accuracy, allowing replay of any unlocked level.
 - **Victory Screen** includes a **Next Level** button when the next shift unlocks, and **Level Selection** / **Settings** provide a **Reset Progress** button with confirmation dialog.
 
+### Collision Detection & Failure System (Phase 16)
+- Unified AABB collision engine across **all 5 levels** checking incoming & exiting parts against moving warp threads, the **Weft Tension Press**, **Diverter Blade Gate**, and **Chute Pillar**.
+- **Feed Brake (`B` / `[B] HOLD FEED` lever)** lets players halt the incoming belt cleanly before incoming warp threads.
+- **Anti-Pass-Through & Single-Count Recovery**: collided parts halt at impact, flash sparks and penalty feedback (`-50` / `-60` pts), increment the live HUD `Collisions` counter once per incident, and tumble out cleanly without blocking the queue.
+
 ## How to Run Locally
 
 1. **Direct Browser Open**:

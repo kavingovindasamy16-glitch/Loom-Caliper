@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * Loom Caliper - Phase 2..15: Workshop, Menu, HUD, Caliper & Progression
+ * Loom Caliper - Phase 2..16: Workshop, Menu, HUD, Caliper & Collisions
  * ============================================================================
  * Single-screen 1200x700 Canvas environment featuring:
  *  - Phase 3 Main Menu with Level Selection, How to Play, Settings & Sound
@@ -16,6 +16,8 @@
  *  - Phase 15 Level Progression & Unlock System: sequential 1–5 unlocking,
  *    localStorage persistence, per-level Best Score & Best Accuracy, Reset
  *    Progress with confirmation, and Victory Next Level navigation
+ *  - Phase 16 Unified Collision & Failure System: incoming & exit warp thread
+ *    detection, workshop obstacles, pass-through prevention, warnings & recovery
  *  - Wooden workshop walls, perspective planked floor, warm industrial lighting,
  *    decorative tapestry banners, textile threads, and mechanical drive systems
  *  - Left Side: Incoming parts entry hopper, incoming conveyor & animated rollers
@@ -189,6 +191,14 @@
     hitRadius: 42,
   };
 
+  // Phase 16: Incoming feed brake lever bounds on incoming conveyor frame
+  const FEED_BRAKE_CFG = {
+    x: 222,
+    y: 428,
+    w: 116,
+    h: 22,
+  };
+
   // Phase 7: On-canvas Measure/Detect button bounds inside the inspection bay
   const MEASURE_BTN_CFG = {
     x: 486,
@@ -290,6 +300,8 @@
       correctCount: 0,
       acceptedCount: 0,
       rejectedCount: 0,
+      collisionCount: 0,
+      failureCount: 0,
       streak: 0,
       completionDelayTimer: 0,
       paused: false,
@@ -329,22 +341,26 @@
       hovered: false,
     },
 
-    // Phase 11, 13 & 14: Moving warp thread hazards (Levels 2–5)
+    // Phase 11, 13, 14 & 16: Moving warp threads & workshop obstacles
     hazards: {
       enabled: false,
       snagCount: 0,
       waveTime: 0,
+      collisionFlashTimer: 0,
       threads: [],
+      obstacles: [],
       sparks: [],
     },
 
-    // Phase 6: Incoming, measuring, and exiting textile parts
+    // Phase 6 & 16: Incoming, measuring, and exiting textile parts
     parts: {
       items: [],
       spawnCooldown: 0.45,
       nextId: 1,
       lastWidthMm: null,
       incomingBeltStopped: false,
+      manualBrakeHeld: false,
+      brakeHovered: false,
       feedback: null, // { text: string, color: string, timer: number }
     },
   };
@@ -404,6 +420,7 @@
       hudProcessed: document.getElementById("hudProcessed"),
       hudAccepted: document.getElementById("hudAccepted"),
       hudRejected: document.getElementById("hudRejected"),
+      hudCollisions: document.getElementById("hudCollisions"),
       hudTargetText: document.getElementById("hudTargetText"),
       hudTargetBar: document.getElementById("hudTargetBar"),
       hudTargetBarWrap: document.getElementById("hudTargetBarWrap"),
@@ -434,6 +451,7 @@
       resultAccuracy: document.getElementById("resultAccuracy"),
       resultAccepted: document.getElementById("resultAccepted"),
       resultRejected: document.getElementById("resultRejected"),
+      resultCollisions: document.getElementById("resultCollisions"),
       btnResultRetry: document.getElementById("btnResultRetry"),
       btnResultNext: document.getElementById("btnResultNext"),
       btnResultMenu: document.getElementById("btnResultMenu"),
@@ -1102,6 +1120,8 @@
     state.gameplay.correctCount = 0;
     state.gameplay.acceptedCount = 0;
     state.gameplay.rejectedCount = 0;
+    state.gameplay.collisionCount = 0;
+    state.gameplay.failureCount = 0;
     state.gameplay.streak = 0;
     state.gameplay.completionDelayTimer = 0;
     state.gameplay.paused = false;
@@ -1114,8 +1134,10 @@
     state.hazards.enabled = Boolean(shift.hasThreadHazards);
     state.hazards.snagCount = 0;
     state.hazards.waveTime = 0;
+    state.hazards.collisionFlashTimer = 0;
     state.hazards.sparks = [];
     state.hazards.threads = buildHazardThreads(shift);
+    state.hazards.obstacles = buildWorkshopObstacles(shift);
 
     state.caliper.currentWidthMm = CALIPER_CFG.defaultWidthMm;
     state.caliper.targetWidthMm = CALIPER_CFG.defaultWidthMm;
@@ -1130,11 +1152,13 @@
     state.diverter.route = "upper";
     state.diverter.angle = -0.46;
 
-    // Reset Phase 6 parts queue and spawn the initial incoming part promptly
+    // Reset Phase 6 & 16 parts queue and spawn the initial incoming part promptly
     state.parts.items = [];
     state.parts.spawnCooldown = 0.35;
     state.parts.lastWidthMm = null;
     state.parts.incomingBeltStopped = false;
+    state.parts.manualBrakeHeld = false;
+    state.parts.brakeHovered = false;
     state.parts.feedback = null;
 
     syncPauseUI();
@@ -1195,6 +1219,7 @@
       correctCount,
       acceptedCount,
       rejectedCount,
+      collisionCount,
     } = state.gameplay;
     const supplyRemaining = Math.max(0, totalSupply - partsProcessed);
     const accuracy =
@@ -1220,6 +1245,10 @@
     state.ui.hudProcessed.textContent = String(partsProcessed);
     state.ui.hudAccepted.textContent = String(acceptedCount);
     state.ui.hudRejected.textContent = String(rejectedCount);
+    if (state.ui.hudCollisions) {
+      state.ui.hudCollisions.textContent = String(collisionCount);
+      state.ui.hudCollisions.classList.toggle("is-nonzero", collisionCount > 0);
+    }
     state.ui.hudTargetText.textContent = `${acceptedCount} / ${shift.targetQuota} (${shift.requiredAccuracy}%)`;
     state.ui.hudTargetText.classList.toggle("is-met", targetMet);
     state.ui.hudTargetBar.style.width = `${targetPct}%`;
@@ -1236,8 +1265,15 @@
     }
 
     const shift = LEVEL_SHIFTS[state.selectedLevel] || LEVEL_SHIFTS[1];
-    const { score, partsProcessed, correctCount, acceptedCount, rejectedCount, totalSupply } =
-      state.gameplay;
+    const {
+      score,
+      partsProcessed,
+      correctCount,
+      acceptedCount,
+      rejectedCount,
+      collisionCount,
+      totalSupply,
+    } = state.gameplay;
     const accuracy =
       partsProcessed > 0 ? Math.round((correctCount / partsProcessed) * 100) : 0;
     const victory =
@@ -1323,6 +1359,9 @@
     state.ui.resultAccuracy.textContent = `${accuracy}%`;
     state.ui.resultAccepted.textContent = `${acceptedCount} / ${totalSupply}`;
     state.ui.resultRejected.textContent = String(rejectedCount);
+    if (state.ui.resultCollisions) {
+      state.ui.resultCollisions.textContent = String(collisionCount);
+    }
 
     syncPauseUI();
     syncStageOverlays();
@@ -1411,6 +1450,14 @@
         osc.frequency.setValueAtTime(260, now);
         osc.frequency.exponentialRampToValueAtTime(520, now + 0.14);
         gain.gain.setValueAtTime(0.09, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+        osc.start(now);
+        osc.stop(now + 0.19);
+      } else if (kind === "collision") {
+        osc.type = "sawtooth";
+        osc.frequency.setValueAtTime(165, now);
+        osc.frequency.exponentialRampToValueAtTime(62, now + 0.16);
+        gain.gain.setValueAtTime(0.08, now);
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
         osc.start(now);
         osc.stop(now + 0.19);
@@ -1536,6 +1583,11 @@
 
     if (isDiverterHit(pt.x, pt.y)) {
       toggleDiverterRoute();
+      return;
+    }
+
+    if (isFeedBrakeHit(pt.x, pt.y)) {
+      toggleFeedBrake();
     }
   }
 
@@ -1562,13 +1614,15 @@
     state.caliper.measureBtnHovered =
       Boolean(getMeasuringPart()) && isMeasureButtonHit(pt.x, pt.y);
     state.diverter.hovered = isDiverterHit(pt.x, pt.y);
+    state.parts.brakeHovered = isFeedBrakeHit(pt.x, pt.y);
 
     if (state.caliper.hovered) {
       state.canvas.style.cursor = "ew-resize";
     } else if (
       state.caliper.measureBtnHovered ||
       isCaliperRailHit(pt.x, pt.y) ||
-      state.diverter.hovered
+      state.diverter.hovered ||
+      state.parts.brakeHovered
     ) {
       state.canvas.style.cursor = "pointer";
     } else {
@@ -1646,6 +1700,9 @@
     } else if (event.key === " ") {
       event.preventDefault();
       toggleDiverterRoute();
+    } else if (event.key === "b" || event.key === "B") {
+      event.preventDefault();
+      toggleFeedBrake();
     } else if (event.key === "Enter") {
       const measuring = getMeasuringPart();
       if (measuring) {
@@ -1705,6 +1762,20 @@
     state.diverter.route =
       state.diverter.route === "upper" ? "lower" : "upper";
     playWorkshopSound("latch");
+  }
+
+  function isFeedBrakeHit(px, py) {
+    return (
+      px >= FEED_BRAKE_CFG.x &&
+      px <= FEED_BRAKE_CFG.x + FEED_BRAKE_CFG.w &&
+      py >= FEED_BRAKE_CFG.y &&
+      py <= FEED_BRAKE_CFG.y + FEED_BRAKE_CFG.h
+    );
+  }
+
+  function toggleFeedBrake() {
+    state.parts.manualBrakeHeld = !state.parts.manualBrakeHeld;
+    playWorkshopSound("click");
   }
 
   // --------------------------------------------------------------------------
@@ -1812,8 +1883,10 @@
 
       const allProcessed =
         state.gameplay.partsProcessed >= state.gameplay.totalSupply;
-      const anyExiting = state.parts.items.some((p) => p.phase === "exiting");
-      if (allProcessed && !anyExiting) {
+      const anyExitingOrColliding = state.parts.items.some(
+        (p) => p.phase === "exiting" || p.phase === "failed_collision"
+      );
+      if (allProcessed && !anyExitingOrColliding) {
         state.gameplay.completionDelayTimer += dt;
         if (state.gameplay.completionDelayTimer >= 0.45) {
           completeLevel("finished");
@@ -1939,10 +2012,17 @@
       accent,
       leftX: PARTS_CFG.spawnLeftX - widthPx,
       y: CALIPER_CFG.centerY,
-      phase: "incoming", // "incoming" | "measuring" | "exiting"
+      phase: "incoming", // "incoming" | "measuring" | "exiting" | "failed_collision"
       exitRoute: "upper",
       wasAccepted: false,
       hitHazard: false,
+      collided: false,
+      collisionCounted: false,
+      collisionReason: null,
+      collisionTimer: 0,
+      imminentHazard: false,
+      vx: 0,
+      vy: 0,
       rotation: 0,
       enteredChute: false,
       processed: false,
@@ -1952,15 +2032,37 @@
   }
 
   /**
-   * Phase 11 & 13: Builds level-specific warp thread configurations.
+   * Phase 11, 13 & 16: Builds moving warp thread hazards across exit and
+   * incoming lanes whenever the shift enables warp hazards.
    */
   function buildHazardThreads(shift) {
     if (!shift.hasThreadHazards) {
       return [];
     }
 
+    const incomingThread = {
+      id: 0,
+      x: 356,
+      lane: "incoming",
+      pattern: "sine",
+      topAnchorY: 312,
+      botAnchorY: 454,
+      minY: 320,
+      maxY: 386,
+      dangerMinY: 354,
+      dangerMaxY: 416,
+      speed: shift.useEmergencyThreads ? 1.28 : 1.16,
+      phase: 1.2,
+      hazardY: 320,
+      isDangerous: false,
+      isApproaching: false,
+      nearbyPart: false,
+      label: "INCOMING WARP",
+    };
+
     if (shift.useEmergencyThreads) {
       return [
+        incomingThread,
         {
           id: 1,
           x: 788,
@@ -1978,6 +2080,7 @@
           isDangerous: false,
           isApproaching: false,
           nearbyPart: false,
+          label: "UPPER SINE WARP",
         },
         {
           id: 2,
@@ -1996,6 +2099,7 @@
           isDangerous: false,
           isApproaching: false,
           nearbyPart: false,
+          label: "UPPER TRIANGLE WARP",
         },
         {
           id: 3,
@@ -2014,6 +2118,7 @@
           isDangerous: false,
           isApproaching: false,
           nearbyPart: false,
+          label: "LOWER PULSE WARP",
         },
         {
           id: 4,
@@ -2032,11 +2137,13 @@
           isDangerous: false,
           isApproaching: false,
           nearbyPart: false,
+          label: "LOWER BOUNCE WARP",
         },
       ];
     }
 
     return [
+      incomingThread,
       {
         id: 1,
         x: 792,
@@ -2054,6 +2161,7 @@
         isDangerous: false,
         isApproaching: false,
         nearbyPart: false,
+        label: "UPPER WARP",
       },
       {
         id: 2,
@@ -2072,8 +2180,73 @@
         isDangerous: false,
         isApproaching: false,
         nearbyPart: false,
+        label: "LOWER WARP",
       },
     ];
+  }
+
+  /**
+   * Phase 16: Builds consistent physical workshop obstacles across all 5 levels
+   * plus oscillating weft tension presses on hazard-enabled shifts.
+   */
+  function buildWorkshopObstacles(shift) {
+    const obstacles = [
+      {
+        id: "obs_diverter",
+        kind: "diverter_baffle",
+        lane: "diverter",
+        x: 722,
+        width: 24,
+        label: "DIVERTER GATE",
+        penalty: 50,
+        isDangerous: false,
+        isApproaching: false,
+        nearbyPart: false,
+        blockedRoute: null,
+      },
+      {
+        id: "obs_divider",
+        kind: "chute_divider",
+        lane: "divider",
+        x: 882,
+        y: 334,
+        width: 20,
+        height: 100,
+        label: "CHUTE PILLAR",
+        penalty: 50,
+        isDangerous: true,
+        isApproaching: false,
+        nearbyPart: false,
+      },
+    ];
+
+    if (shift.hasThreadHazards) {
+      obstacles.push({
+        id: "obs_press",
+        kind: "loom_press",
+        lane: "upper",
+        x: 874,
+        width: 26,
+        height: 28,
+        topAnchorY: 214,
+        botAnchorY: 324,
+        minY: 224,
+        maxY: 290,
+        dangerMinY: 266,
+        dangerMaxY: 316,
+        pattern: "pulse",
+        speed: shift.useEmergencyThreads ? 1.24 : 1.08,
+        phase: 2.3,
+        currentY: 224,
+        label: "WEFT PRESS",
+        penalty: 60,
+        isDangerous: false,
+        isApproaching: false,
+        nearbyPart: false,
+      });
+    }
+
+    return obstacles;
   }
 
   function computeThreadWave(pattern, time, speed, phase) {
@@ -2091,14 +2264,65 @@
     return (Math.sin(arg) + 1) * 0.5;
   }
 
+  function boxesIntersect(a, b) {
+    return (
+      a.left <= b.right &&
+      a.right >= b.left &&
+      a.top <= b.bottom &&
+      a.bottom >= b.top
+    );
+  }
+
+  function getPartHitbox(part) {
+    return {
+      left: part.leftX,
+      right: part.leftX + part.widthPx,
+      top: part.y - part.heightPx / 2,
+      bottom: part.y + part.heightPx / 2,
+    };
+  }
+
+  function getThreadHitbox(thread) {
+    return {
+      left: thread.x - 9,
+      right: thread.x + 9,
+      top: thread.hazardY - 15,
+      bottom: thread.hazardY + 15,
+    };
+  }
+
+  function getObstacleHitbox(obs, part) {
+    if (obs.kind === "loom_press") {
+      return {
+        left: obs.x - obs.width / 2,
+        right: obs.x + obs.width / 2,
+        top: obs.currentY - obs.height / 2,
+        bottom: obs.currentY + obs.height / 2,
+      };
+    }
+    if (obs.kind === "chute_divider") {
+      return {
+        left: obs.x,
+        right: obs.x + obs.width,
+        top: obs.y,
+        bottom: obs.y + obs.height,
+      };
+    }
+    if (obs.kind === "diverter_baffle" && part) {
+      return {
+        left: obs.x,
+        right: obs.x + obs.width,
+        top: part.exitRoute === "upper" ? 276 : 446,
+        bottom: part.exitRoute === "upper" ? 390 : 510,
+      };
+    }
+    return null;
+  }
+
   /**
-   * Phase 11, 13 & 14: Smoothly animates moving warp thread hazards & nearby alerts.
+   * Phase 11, 13, 14 & 16: Updates warp threads, workshop obstacles, and pre-collision alerts.
    */
   function updateHazards(dt) {
-    if (!state.hazards.enabled) {
-      return;
-    }
-
     const shift = LEVEL_SHIFTS[state.selectedLevel] || LEVEL_SHIFTS[1];
     const progressRatio =
       state.gameplay.totalSupply > 0
@@ -2107,38 +2331,110 @@
     const hazardSpeedMult =
       (shift.hazardSpeedMultiplier || 1.0) +
       (shift.progressiveDifficulty ? progressRatio * (shift.maxHazardBoost || 0) : 0);
+
     // Integrate scaled waveTime smoothly so mid-shift acceleration never causes phase jumps
     state.hazards.waveTime += dt * hazardSpeedMult;
-    const exitingParts = state.parts.items.filter(
-      (p) => p.phase === "exiting" && !p.enteredChute && !p.hitHazard
+    state.hazards.collisionFlashTimer = Math.max(
+      0,
+      state.hazards.collisionFlashTimer - dt
     );
 
-    for (const thread of state.hazards.threads) {
-      const wave = computeThreadWave(
-        thread.pattern,
-        state.hazards.waveTime,
-        thread.speed,
-        thread.phase
-      );
-      thread.hazardY = thread.minY + wave * (thread.maxY - thread.minY);
-      thread.isDangerous =
-        thread.hazardY >= thread.dangerMinY &&
-        thread.hazardY <= thread.dangerMaxY;
-      thread.isApproaching =
-        !thread.isDangerous &&
-        thread.hazardY >= thread.dangerMinY - 22 &&
-        thread.hazardY <= thread.dangerMaxY + 22;
+    const movableParts = state.parts.items.filter(
+      (p) =>
+        (p.phase === "incoming" || p.phase === "exiting") &&
+        !p.enteredChute &&
+        !p.collided
+    );
 
-      thread.nearbyPart =
-        (thread.isDangerous || thread.isApproaching) &&
-        exitingParts.some((part) => {
-          const cx = part.leftX + part.widthPx / 2;
-          return (
-            part.exitRoute === thread.lane &&
-            cx >= thread.x - 105 &&
-            cx <= thread.x + 28
-          );
-        });
+    for (const part of movableParts) {
+      part.imminentHazard = false;
+    }
+
+    if (state.hazards.enabled) {
+      for (const thread of state.hazards.threads) {
+        const wave = computeThreadWave(
+          thread.pattern,
+          state.hazards.waveTime,
+          thread.speed,
+          thread.phase
+        );
+        thread.hazardY = thread.minY + wave * (thread.maxY - thread.minY);
+        thread.isDangerous =
+          thread.hazardY >= thread.dangerMinY &&
+          thread.hazardY <= thread.dangerMaxY;
+        thread.isApproaching =
+          !thread.isDangerous &&
+          thread.hazardY >= thread.dangerMinY - 22 &&
+          thread.hazardY <= thread.dangerMaxY + 22;
+
+        thread.nearbyPart = false;
+        if (thread.isDangerous || thread.isApproaching) {
+          for (const part of movableParts) {
+            const laneMatches =
+              thread.lane === "incoming"
+                ? part.phase === "incoming"
+                : part.phase === "exiting" && part.exitRoute === thread.lane;
+            if (!laneMatches) {
+              continue;
+            }
+            const rightEdge = part.leftX + part.widthPx;
+            if (rightEdge >= thread.x - 115 && part.leftX <= thread.x + 18) {
+              thread.nearbyPart = true;
+              part.imminentHazard = true;
+            }
+          }
+        }
+      }
+    }
+
+    for (const obs of state.hazards.obstacles) {
+      obs.nearbyPart = false;
+
+      if (obs.kind === "loom_press") {
+        const wave = computeThreadWave(
+          obs.pattern,
+          state.hazards.waveTime,
+          obs.speed,
+          obs.phase
+        );
+        obs.currentY = obs.minY + wave * (obs.maxY - obs.minY);
+        obs.isDangerous =
+          obs.currentY >= obs.dangerMinY && obs.currentY <= obs.dangerMaxY;
+        obs.isApproaching =
+          !obs.isDangerous &&
+          obs.currentY >= obs.dangerMinY - 22 &&
+          obs.currentY <= obs.dangerMaxY + 22;
+
+        if (obs.isDangerous || obs.isApproaching) {
+          for (const part of movableParts) {
+            if (part.phase !== "exiting" || part.exitRoute !== obs.lane) {
+              continue;
+            }
+            const rightEdge = part.leftX + part.widthPx;
+            if (rightEdge >= obs.x - 115 && part.leftX <= obs.x + 20) {
+              obs.nearbyPart = true;
+              part.imminentHazard = true;
+            }
+          }
+        }
+      } else if (obs.kind === "diverter_baffle") {
+        obs.isDangerous = false;
+        obs.blockedRoute = null;
+        for (const part of movableParts) {
+          if (part.phase !== "exiting") {
+            continue;
+          }
+          if (state.diverter.route !== part.exitRoute && part.leftX <= obs.x + 8) {
+            const rightEdge = part.leftX + part.widthPx;
+            if (rightEdge >= obs.x - 110) {
+              obs.isDangerous = true;
+              obs.nearbyPart = true;
+              obs.blockedRoute = part.exitRoute;
+              part.imminentHazard = true;
+            }
+          }
+        }
+      }
     }
 
     for (const spark of state.hazards.sparks) {
@@ -2148,62 +2444,162 @@
   }
 
   /**
-   * Phase 11: Checks collisions between exiting parts and dangerous warp threads.
+   * Phase 16: Unified single-collision handler preventing pass-through and double-counting.
    */
-  function checkThreadCollision(part) {
-    if (!state.hazards.enabled || part.hitHazard || part.enteredChute) {
-      return;
+  function handlePartCollision(part, source) {
+    if (part.collided || part.collisionCounted || part.enteredChute) {
+      return false;
     }
 
-    const centerX = part.leftX + part.widthPx / 2;
-    for (const thread of state.hazards.threads) {
-      if (!thread.isDangerous) {
-        continue;
-      }
+    part.collided = true;
+    part.collisionCounted = true;
+    part.hitHazard = true;
+    part.collisionReason = source.label;
 
-      const hitX = Math.abs(centerX - thread.x) <= part.widthPx / 2 + 8;
-      const hitY = Math.abs(part.y - thread.hazardY) <= part.heightPx / 2 + 16;
+    // Prevent part from passing through dangerous objects by halting at impact edge
+    part.leftX = Math.min(part.leftX, source.hitBox.left - part.widthPx - 2);
+    part.phase = "failed_collision";
+    part.collisionTimer = 0.72;
+    part.lockTimer = 0;
+    part.vx = -32;
+    part.vy = -52;
 
-      if (hitX && hitY) {
-        part.hitHazard = true;
-        state.hazards.snagCount += 1;
-        state.hazards.sparks.push({ x: thread.x, y: thread.hazardY, timer: 0.7 });
+    state.gameplay.collisionCount += 1;
+    state.hazards.snagCount += 1;
+    state.hazards.collisionFlashTimer = 0.45;
+    state.hazards.sparks.push({
+      x: source.impactX,
+      y: source.impactY,
+      timer: 0.75,
+    });
 
-        const penalty = 50;
-        state.gameplay.score = Math.max(0, state.gameplay.score - penalty);
+    const penalty = source.penalty || 50;
+    state.gameplay.score = Math.max(0, state.gameplay.score - penalty);
+    state.gameplay.streak = 0;
 
-        if (part.wasAccepted) {
-          part.wasAccepted = false;
-          state.gameplay.correctCount = Math.max(
-            0,
-            state.gameplay.correctCount - 1
-          );
-          state.gameplay.acceptedCount = Math.max(
-            0,
-            state.gameplay.acceptedCount - 1
-          );
-          state.gameplay.rejectedCount += 1;
-          part.exitRoute = "lower";
-          state.diverter.route = "lower";
-        }
-
-        state.parts.feedback = {
-          status: "FAIL",
-          headline: "THREAD SNAG! \u2022 SPOILED",
-          detail: `WARP HIT \u2022 -${penalty} PTS`,
-          color: "#ff7b6b",
-          timer: 1.85,
-        };
-        playWorkshopSound("latch");
-        updateHUD();
-        break;
-      }
+    if (!part.processed) {
+      // Incoming collision before reaching measurement caliper
+      part.processed = true;
+      state.gameplay.partsProcessed += 1;
+      state.gameplay.rejectedCount += 1;
+      state.gameplay.failureCount += 1;
+      state.parts.incomingBeltStopped = false;
+    } else if (part.wasAccepted) {
+      // Measured PASS part spoiled during exit collision
+      part.wasAccepted = false;
+      state.gameplay.correctCount = Math.max(0, state.gameplay.correctCount - 1);
+      state.gameplay.acceptedCount = Math.max(0, state.gameplay.acceptedCount - 1);
+      state.gameplay.rejectedCount += 1;
+      state.gameplay.failureCount += 1;
     }
+
+    state.parts.feedback = {
+      status: "FAIL",
+      headline: `COLLISION \u2022 ${source.label}`,
+      detail: `FAILURE RECORDED \u2022 -${penalty} PTS`,
+      color: "#ff7b6b",
+      timer: 1.9,
+    };
+
+    playWorkshopSound("collision");
+    updateHUD();
+    return true;
   }
 
   /**
-   * Moves incoming parts, stops the conveyor when a part enters the caliper,
-   * processes measured parts, and resumes the incoming conveyor afterwards.
+   * Phase 16: Checks moving warp threads and workshop obstacles consistently across all levels.
+   */
+  function checkPartCollisions(part) {
+    if (part.collided || part.collisionCounted || part.enteredChute) {
+      return false;
+    }
+
+    const partBox = getPartHitbox(part);
+
+    // 1. Check moving warp threads (both incoming and exit lanes)
+    if (state.hazards.enabled) {
+      for (const thread of state.hazards.threads) {
+        if (!thread.isDangerous) {
+          continue;
+        }
+        const laneMatch =
+          thread.lane === "incoming"
+            ? part.phase === "incoming"
+            : part.phase === "exiting" && part.exitRoute === thread.lane;
+        if (!laneMatch) {
+          continue;
+        }
+
+        const threadBox = getThreadHitbox(thread);
+        if (boxesIntersect(partBox, threadBox)) {
+          return handlePartCollision(part, {
+            label: thread.label || "WARP THREAD",
+            hitBox: threadBox,
+            impactX: thread.x,
+            impactY: thread.hazardY,
+            penalty: 50,
+          });
+        }
+      }
+    }
+
+    // 2. Check workshop obstacles across all 5 levels
+    for (const obs of state.hazards.obstacles) {
+      if (obs.kind === "loom_press") {
+        if (!obs.isDangerous || part.phase !== "exiting" || part.exitRoute !== obs.lane) {
+          continue;
+        }
+        const pressBox = getObstacleHitbox(obs, part);
+        if (pressBox && boxesIntersect(partBox, pressBox)) {
+          return handlePartCollision(part, {
+            label: obs.label,
+            hitBox: pressBox,
+            impactX: obs.x,
+            impactY: obs.currentY,
+            penalty: obs.penalty,
+          });
+        }
+      } else if (obs.kind === "diverter_baffle") {
+        if (
+          part.phase !== "exiting" ||
+          state.diverter.route === part.exitRoute ||
+          part.leftX > obs.x + 8
+        ) {
+          continue;
+        }
+        const baffleBox = getObstacleHitbox(obs, part);
+        if (baffleBox && boxesIntersect(partBox, baffleBox)) {
+          return handlePartCollision(part, {
+            label: obs.label,
+            hitBox: baffleBox,
+            impactX: obs.x,
+            impactY: part.y,
+            penalty: obs.penalty,
+          });
+        }
+      } else if (obs.kind === "chute_divider") {
+        if (part.phase !== "exiting") {
+          continue;
+        }
+        const dividerBox = getObstacleHitbox(obs, part);
+        if (dividerBox && boxesIntersect(partBox, dividerBox)) {
+          return handlePartCollision(part, {
+            label: obs.label,
+            hitBox: dividerBox,
+            impactX: obs.x,
+            impactY: part.y,
+            penalty: obs.penalty,
+          });
+        }
+      }
+    }
+
+    return false;
+  }
+
+  /**
+   * Moves incoming parts, halts when measuring or manually braked, runs unified
+   * collision detection, and handles recovery removal after collisions.
    */
   function updateParts(dt, speedFactor) {
     const beltDelta = BELT_SPEED * speedFactor * dt;
@@ -2232,8 +2628,8 @@
         state.gameplay.partsSpawned >= state.gameplay.totalSupply &&
         incomingParts.length === 0;
 
-      if (supplyDepleted) {
-        // Stop incoming feed once all supplied parts have entered the bench
+      if (supplyDepleted || state.parts.manualBrakeHeld) {
+        // Stop incoming conveyor on supply depletion or player Feed Brake hold
         state.parts.incomingBeltStopped = true;
       } else {
         // Resume incoming conveyor and advance queued parts toward the caliper
@@ -2242,12 +2638,14 @@
 
         for (let i = 0; i < incomingParts.length; i++) {
           const part = incomingParts[i];
-          let nextX = part.leftX + beltDelta;
+          const nextX = part.leftX + beltDelta;
 
           if (i === 0) {
-            // Only one part may enter the measurement stage at a time
             if (nextX >= CALIPER_CFG.fixedJawX) {
               part.leftX = CALIPER_CFG.fixedJawX;
+              if (checkPartCollisions(part)) {
+                continue;
+              }
               part.phase = "measuring";
               part.lockTimer = 0;
               state.parts.incomingBeltStopped = true;
@@ -2259,12 +2657,16 @@
             part.leftX = nextX;
           } else {
             const leadPart = incomingParts[i - 1];
-            const maxFollowX = Math.min(
-              PARTS_CFG.waitStopRightX - part.widthPx,
-              leadPart.leftX - PARTS_CFG.minSpacingPx - part.widthPx
-            );
+            const maxFollowX = leadPart.collided
+              ? nextX
+              : Math.min(
+                  PARTS_CFG.waitStopRightX - part.widthPx,
+                  leadPart.leftX - PARTS_CFG.minSpacingPx - part.widthPx
+                );
             part.leftX = Math.min(nextX, maxFollowX);
           }
+
+          checkPartCollisions(part);
         }
 
         // Automatic part generation while supply remains and belt is running
@@ -2294,9 +2696,19 @@
       }
     }
 
-    // Advance processed parts smoothly through the diverter and output chutes
+    // Advance processed parts through the diverter/output lanes or collision recovery
     const exitSpeed = BELT_SPEED * 1.45 * speedFactor;
     for (const part of state.parts.items) {
+      if (part.phase === "failed_collision") {
+        part.collisionTimer -= dt;
+        part.vy += 420 * dt;
+        part.leftX += part.vx * dt;
+        part.y += part.vy * dt;
+        part.rotation += (part.vx < 0 ? -2.2 : 2.2) * dt;
+        part.alpha = clamp(part.collisionTimer / 0.45, 0, 1);
+        continue;
+      }
+
       if (part.phase !== "exiting") {
         continue;
       }
@@ -2310,7 +2722,7 @@
         if (centerX > 714) {
           part.y += (targetY - part.y) * Math.min(1, dt * 8);
         }
-        checkThreadCollision(part);
+        checkPartCollisions(part);
       } else {
         // Tilt and drop smoothly inside the respective chute mouth
         part.y += exitSpeed * 1.45 * dt;
@@ -2335,10 +2747,16 @@
     state.chutes.acceptFlash = Math.max(0, state.chutes.acceptFlash - dt * 2.2);
     state.chutes.rejectFlash = Math.max(0, state.chutes.rejectFlash - dt * 2.2);
 
-    // Prune parts that have dropped into a catch basket
-    state.parts.items = state.parts.items.filter(
-      (p) => p.phase !== "exiting" || (p.alpha > 0.02 && p.y < 570)
-    );
+    // Remove finished exiting parts and completed collision-recovery parts cleanly
+    state.parts.items = state.parts.items.filter((p) => {
+      if (p.phase === "exiting") {
+        return p.alpha > 0.02 && p.y < 570;
+      }
+      if (p.phase === "failed_collision") {
+        return p.collisionTimer > 0 && p.alpha > 0.02 && p.y < 590;
+      }
+      return true;
+    });
 
     // Tick floating confirmation feedback
     if (state.parts.feedback) {
@@ -2477,6 +2895,7 @@
     drawRightOutputSystem(ctx);
     drawWorkshopParts(ctx);
     drawMovingWarpThreads(ctx);
+    drawWorkshopObstacles(ctx);
     drawShuttleWeftCaliper(ctx);
 
     drawWarmLightingAndAtmosphere(ctx);
@@ -3133,9 +3552,11 @@
       state.gameplay.partsProcessed >= state.gameplay.totalSupply;
     const beltLabel = supplyExhausted
       ? "SUPPLY COMPLETE"
-      : state.parts.incomingBeltStopped
-        ? "BELT HALTED"
-        : "INCOMING FEED";
+      : state.parts.manualBrakeHeld
+        ? "FEED BRAKE HELD"
+        : state.parts.incomingBeltStopped
+          ? "BELT HALTED"
+          : "INCOMING FEED";
 
     // Incoming Conveyor Belt (x = 100..458, y = 374, h = 48)
     drawConveyorBelt(ctx, {
@@ -3149,6 +3570,36 @@
       label: beltLabel,
       labelX: 256,
     });
+
+    // Phase 16: Interactive Incoming Feed Brake Lever ([B] or click)
+    const fb = FEED_BRAKE_CFG;
+    const brakeActive = state.parts.manualBrakeHeld;
+    ctx.save();
+    drawRoundedRect(ctx, fb.x, fb.y, fb.w, fb.h, 5);
+    ctx.fillStyle = brakeActive
+      ? "#6b231b"
+      : state.parts.brakeHovered
+        ? "#452c1b"
+        : "#2a1b11";
+    ctx.fill();
+    ctx.strokeStyle = brakeActive
+      ? "#ff9c84"
+      : state.parts.brakeHovered
+        ? PALETTE.brassBright
+        : PALETTE.brassMid;
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    ctx.fillStyle = brakeActive ? "#ffd9cf" : PALETTE.brassBright;
+    ctx.font = "bold 8.5px Georgia, serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(
+      brakeActive ? "[B] RESUME FEED" : "[B] HOLD FEED",
+      fb.x + fb.w / 2,
+      fb.y + fb.h / 2 + 0.5
+    );
+    ctx.restore();
 
     // Left-side Incoming Parts Entry Gate / Hopper (x = 18..126, y = 264..456)
     drawIncomingEntryGate(ctx);
@@ -4206,9 +4657,11 @@
       ctx.stroke();
 
       // Lane status tag ("CLEAR" vs "WARN" vs "HAZARD") beside anchor
-      const tagY = lane === "upper" ? topAnchorY - 15 : botAnchorY + 15;
+      const tagY = lane === "lower" ? botAnchorY + 15 : topAnchorY - 15;
       const tagText = nearbyPart
-        ? "! NEARBY !"
+        ? lane === "incoming"
+          ? "! HOLD [B] !"
+          : "! NEARBY !"
         : isDangerous
           ? "HAZARD"
           : isApproaching
@@ -4219,7 +4672,7 @@
         : isApproaching
           ? "#ffd278"
           : "#70e292";
-      drawLabelPlaque(ctx, x - 30, tagY - 7, 60, 14, tagText, 7.8, null, tagColor);
+      drawLabelPlaque(ctx, x - 34, tagY - 7, 68, 14, tagText, 7.6, null, tagColor);
     }
 
     // Exit Gate Warning Beacon beside the diverter so player spots release windows
@@ -4235,7 +4688,7 @@
         : "#70e292";
     drawLabelPlaque(ctx, 704, 344, 72, 16, exitText, 7.6, null, exitColor);
 
-    // Collision spark bursts on thread snag
+    // Collision spark bursts on thread snag or obstacle impact
     for (const spark of state.hazards.sparks) {
       const alpha = clamp(spark.timer * 1.6, 0, 1);
       ctx.strokeStyle = `rgba(255, 195, 120, ${alpha})`;
@@ -4248,6 +4701,104 @@
         ctx.moveTo(spark.x + Math.cos(a) * r1, spark.y + Math.sin(a) * r1);
         ctx.lineTo(spark.x + Math.cos(a) * r2, spark.y + Math.sin(a) * r2);
         ctx.stroke();
+      }
+    }
+
+    ctx.restore();
+  }
+
+  /**
+   * Phase 16: Draws physical workshop obstacles (Chute Pillar, Diverter Blade
+   * Gate, and Loom Tension Press) with matching collision geometry & warnings.
+   */
+  function drawWorkshopObstacles(ctx) {
+    if (!state.hazards.obstacles || state.hazards.obstacles.length === 0) {
+      return;
+    }
+
+    ctx.save();
+
+    for (const obs of state.hazards.obstacles) {
+      if (obs.kind === "chute_divider") {
+        // Steel partition wall physically separating Upper and Lower output lanes
+        const grad = ctx.createLinearGradient(obs.x, obs.y, obs.x + obs.width, obs.y);
+        grad.addColorStop(0, PALETTE.ironDark);
+        grad.addColorStop(0.5, PALETTE.ironMid);
+        grad.addColorStop(1, PALETTE.ironDark);
+        drawRoundedRect(ctx, obs.x, obs.y, obs.width, obs.height, 4);
+        ctx.fillStyle = grad;
+        ctx.fill();
+        ctx.strokeStyle = PALETTE.brassDark;
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+        drawRivet(ctx, obs.x + obs.width / 2, obs.y + 10, 2.5);
+        drawRivet(ctx, obs.x + obs.width / 2, obs.y + obs.height - 10, 2.5);
+      } else if (obs.kind === "diverter_baffle" && obs.isDangerous) {
+        const blockY = obs.blockedRoute === "upper" ? 296 : 474;
+        const pulse = 0.55 + Math.sin(state.elapsedTime * 18) * 0.35;
+        ctx.strokeStyle = `rgba(255, 110, 88, ${pulse})`;
+        ctx.lineWidth = 3;
+        ctx.strokeRect(obs.x, blockY - 22, obs.width, 44);
+        drawLabelPlaque(
+          ctx,
+          obs.x - 28,
+          blockY - 40,
+          80,
+          14,
+          "! GATE BLOCKED !",
+          7.3,
+          null,
+          "#ff8e72"
+        );
+      } else if (obs.kind === "loom_press") {
+        const { x, width, height, currentY, topAnchorY, isDangerous, isApproaching, nearbyPart } = obs;
+
+        // Overhead guide piston rod descending from upper frame
+        ctx.fillStyle = PALETTE.steelMid;
+        ctx.fillRect(x - 4, topAnchorY, 8, Math.max(4, currentY - topAnchorY));
+        drawRivet(ctx, x, topAnchorY, 5);
+
+        if (nearbyPart) {
+          const ringR = 24 + Math.sin(state.elapsedTime * 16) * 4;
+          ctx.strokeStyle = "rgba(255, 128, 96, 0.9)";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(x, currentY, ringR, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        // Solid beveled cast-iron & brass weft press block
+        const bx = x - width / 2;
+        const by = currentY - height / 2;
+        drawRoundedRect(ctx, bx, by, width, height, 4);
+        ctx.fillStyle = isDangerous
+          ? "#a8332a"
+          : isApproaching
+            ? "#b57824"
+            : PALETTE.brassMid;
+        ctx.fill();
+        ctx.strokeStyle = isDangerous ? "#ffd6c9" : "#241605";
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+
+        // Hazard chevron stripe along bottom edge of press head
+        ctx.fillStyle = isDangerous ? "#ffd6c9" : "#22160a";
+        ctx.fillRect(bx + 3, by + height - 5, width - 6, 3);
+
+        const pressTag = nearbyPart
+          ? "! PRESS !"
+          : isDangerous
+            ? "PRESS"
+            : isApproaching
+              ? "WARN"
+              : "OPEN";
+        const pressColor =
+          isDangerous || nearbyPart
+            ? "#ff8e72"
+            : isApproaching
+              ? "#ffd278"
+              : "#70e292";
+        drawLabelPlaque(ctx, x - 30, topAnchorY - 22, 60, 14, pressTag, 7.6, null, pressColor);
       }
     }
 
@@ -4329,6 +4880,20 @@
     ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
     drawRoundedRect(ctx, x + 2, top + 4, w, h, 4);
     ctx.fill();
+
+    // Phase 16: Highlight part with clear pulsing warning halo before dangerous collision
+    if (part.imminentHazard && !part.collided) {
+      const pulse = 0.55 + Math.sin(state.elapsedTime * 20) * 0.35;
+      ctx.strokeStyle = `rgba(255, 118, 86, ${pulse})`;
+      ctx.lineWidth = 2.5;
+      drawRoundedRect(ctx, x - 4, top - 4, w + 8, h + 8, 6);
+      ctx.stroke();
+    } else if (part.collided) {
+      ctx.strokeStyle = "rgba(255, 76, 62, 0.9)";
+      ctx.lineWidth = 2.4;
+      drawRoundedRect(ctx, x - 3, top - 3, w + 6, h + 6, 5);
+      ctx.stroke();
+    }
 
     if (part.type === "shuttle") {
       // Pointed wooden boat shuttle with brass tips and recessed yarn spool
@@ -4430,20 +4995,23 @@
     }
 
     // Stamp category & actual millimeter width tag above incoming/measuring parts
-    if (part.phase !== "exiting") {
+    if (part.phase !== "exiting" && part.phase !== "failed_collision") {
       ctx.font = "bold 9px Georgia, serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "bottom";
       ctx.fillStyle = "rgba(18, 11, 7, 0.88)";
-      const tagText = part.categoryShort
-        ? `${part.categoryShort} ${part.widthMm}mm`
-        : `${part.widthMm}mm`;
-      const tagW = part.categoryShort ? 58 : 36;
+      const tagText = part.imminentHazard
+        ? "! HAZARD !"
+        : part.categoryShort
+          ? `${part.categoryShort} ${part.widthMm}mm`
+          : `${part.widthMm}mm`;
+      const tagW = part.imminentHazard ? 62 : part.categoryShort ? 58 : 36;
       const tagX = x + w / 2 - tagW / 2;
       drawRoundedRect(ctx, tagX, top - 16, tagW, 13, 3);
       ctx.fill();
-      ctx.fillStyle =
-        part.phase === "measuring" && state.gameplay.inTolerance
+      ctx.fillStyle = part.imminentHazard
+        ? "#ff8e72"
+        : part.phase === "measuring" && state.gameplay.inTolerance
           ? "#6ee08e"
           : part.categoryColor || PALETTE.brassBright;
       ctx.fillText(tagText, x + w / 2, top - 4.5);
@@ -4531,6 +5099,23 @@
     vignette.addColorStop(1, "rgba(8, 4, 2, 0.42)");
     ctx.fillStyle = vignette;
     ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+    // Phase 16: Brief crimson perimeter flash upon obstacle or warp collision
+    if (state.hazards.collisionFlashTimer > 0) {
+      const flashAlpha = clamp(state.hazards.collisionFlashTimer * 0.85, 0, 0.38);
+      const hitGrad = ctx.createRadialGradient(
+        CANVAS_WIDTH / 2,
+        CANVAS_HEIGHT / 2,
+        240,
+        CANVAS_WIDTH / 2,
+        CANVAS_HEIGHT / 2,
+        680
+      );
+      hitGrad.addColorStop(0, "rgba(255, 68, 52, 0)");
+      hitGrad.addColorStop(1, `rgba(255, 68, 52, ${flashAlpha})`);
+      ctx.fillStyle = hitGrad;
+      ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+    }
 
     ctx.restore();
   }
