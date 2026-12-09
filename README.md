@@ -8,7 +8,7 @@
 Loom Caliper/
   index.html    # Main HTML5 page with 1200x700 Canvas, Main Menu, HUD & Pause dialog
   style.css     # Responsive weaving-loft theme, menu modals & HUD styling
-  game.js       # Modular Canvas renderer, caliper mechanics, audio synth & loop
+  game.js       # Modular Canvas renderer, caliper mechanics, incoming parts & loop
   assets/       # Reserved for future sprites, textures, or audio
   README.md     # Project overview and local run instructions
 ```
@@ -27,9 +27,11 @@ Loom Caliper/
 - Live **Level Number & Name**, **Score**, **Remaining Time** countdown, **Accuracy (%)**, **Parts Processed**, **Target Progress** bar, **Pause / Resume** (`P`), **Restart**, **Sound**, and **Menu** (`Escape`).
 
 ### Phase 5 — Shuttle-Weft Caliper Mechanics
-- **Horizontal Two-Jaw Caliper**: Fixed left reference jaw (`N1`) and smooth sliding right jaw (`N2`) calibrated on a `10–80 mm` scale (`2 px = 1 mm`) with physical min/max limits.
-- **Keyboard & Mouse Controls**: Hold or tap `←` / `→` (`A` / `D`), drag the adjustable jaw (`N2`), click along the caliper rail, or scroll the mouse wheel.
-- **Live Readout & Tolerance Indicator**: Displays measured width in millimeters (`mm`) and lights up the measurement beam, jaw sensors, scale zone, and status lamp emerald green when within the required tolerance, synced directly to `state.gameplay`.
+- Horizontal two-jaw caliper (`N1` fixed, `N2` adjustable) calibrated across `10–80 mm` (`2 px = 1 mm`) with smooth `←` / `→`, drag, rail-click, and scroll controls plus live green tolerance indication.
+
+### Phase 6 — Incoming Parts System
+- **Automatic Part Generation & Distinct Shapes**: Spawns **Boat Shuttles**, **Weft Bobbins**, **Reed Combs**, **Brass Weights**, and **Jacquard Cards** with varied widths (`16–72 mm`) matching their exact rendered width (`widthMm * 2 px`) and stamped width tags.
+- **One-at-a-Time Measurement & Conveyor Control**: Parts enter from the left entry gate, move smoothly toward the caliper, allow only one part into the measurement area at a time, **halt the incoming conveyor** (`BELT HALTED`) when seated at the caliper, and **resume the conveyor** once processed (by holding in tolerance or pressing `Enter`), updating HUD score, accuracy, processed count, and target progress.
 
 ## How to Run Locally
 

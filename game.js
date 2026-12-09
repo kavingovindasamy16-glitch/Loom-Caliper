@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * Loom Caliper - Phase 2, 3, 4 & 5: Workshop, Menu, HUD & Caliper Mechanics
+ * Loom Caliper - Phase 2..6: Workshop, Menu, HUD, Caliper & Incoming Parts
  * ============================================================================
  * Single-screen 1200x700 Canvas environment featuring:
  *  - Phase 3 Main Menu with Level Selection, How to Play, Settings & Sound
@@ -9,6 +9,9 @@
  *  - Phase 5 Horizontal Two-Jaw Shuttle-Weft Caliper with smooth left/right
  *    keyboard & mouse control, millimeter (mm) readout, min/max limits, and
  *    live tolerance indicator connected to game state
+ *  - Phase 6 Incoming Parts System generating varied textile parts on the left
+ *    conveyor, halting the belt on entry to the measurement stage (one at a
+ *    time), and resuming once processed into the output stream
  *  - Wooden workshop walls, perspective planked floor, warm industrial lighting,
  *    decorative tapestry banners, textile threads, and mechanical drive systems
  *  - Left Side: Incoming parts entry hopper, incoming conveyor & animated rollers
@@ -59,6 +62,24 @@
     hitRadius: 42,
   };
 
+  // Phase 6: Incoming parts spawning, queuing, and measurement locking config
+  const PARTS_CFG = {
+    spawnLeftX: 90,
+    waitStopRightX: 446,
+    minSpacingPx: 44,
+    spawnIntervalSec: 2.2,
+    lockHoldSeconds: 0.55,
+    maxQueuedIncoming: 3,
+  };
+
+  const PART_BLUEPRINTS = [
+    { type: "shuttle", name: "Boat Shuttle", minMm: 28, maxMm: 64, heightPx: 22 },
+    { type: "bobbin", name: "Weft Bobbin", minMm: 18, maxMm: 46, heightPx: 26 },
+    { type: "reed", name: "Reed Comb", minMm: 34, maxMm: 72, heightPx: 24 },
+    { type: "weight", name: "Brass Weight", minMm: 16, maxMm: 42, heightPx: 22 },
+    { type: "card", name: "Jacquard Card", minMm: 26, maxMm: 66, heightPx: 26 },
+  ];
+
   const PALETTE = {
     wallUpper: "#2a1b12",
     wallLower: "#1b110b",
@@ -98,6 +119,7 @@
     lastTimestamp: 0,
     elapsedTime: 0,
     beltOffset: 0,
+    incomingBeltOffset: 0,
     gearAngle: 0,
     dustMotes: [],
 
@@ -145,6 +167,16 @@
       route: "upper",
       angle: -0.46,
       hovered: false,
+    },
+
+    // Phase 6: Incoming, measuring, and exiting textile parts
+    parts: {
+      items: [],
+      spawnCooldown: 0.45,
+      nextId: 1,
+      lastWidthMm: null,
+      incomingBeltStopped: false,
+      feedback: null, // { text: string, color: string, timer: number }
     },
   };
 
@@ -426,6 +458,13 @@
 
     state.diverter.route = "upper";
     state.diverter.angle = -0.46;
+
+    // Reset Phase 6 parts queue and spawn the initial incoming part promptly
+    state.parts.items = [];
+    state.parts.spawnCooldown = 0.35;
+    state.parts.lastWidthMm = null;
+    state.parts.incomingBeltStopped = false;
+    state.parts.feedback = null;
 
     syncPauseUI();
     updateHUD();
@@ -776,6 +815,12 @@
     } else if (event.key === " ") {
       event.preventDefault();
       toggleDiverterRoute();
+    } else if (event.key === "Enter") {
+      const measuring = getMeasuringPart();
+      if (measuring) {
+        event.preventDefault();
+        processCurrentPart(measuring, state.gameplay.inTolerance);
+      }
     }
   }
 
@@ -905,6 +950,14 @@
     state.beltOffset = (state.beltOffset + BELT_SPEED * speedFactor * dt) % 32;
     state.gearAngle = (state.gearAngle + dt * 0.85 * speedFactor) % (Math.PI * 2);
 
+    // Phase 6: Update incoming parts, stop/resume incoming conveyor, and exit stream
+    if (state.screen === "playing") {
+      updateParts(dt, speedFactor);
+    } else {
+      state.incomingBeltOffset =
+        (state.incomingBeltOffset + BELT_SPEED * speedFactor * dt) % 32;
+    }
+
     // Smooth mechanical easing for the sorting diverter blade
     const targetAngle = state.diverter.route === "upper" ? -0.46 : 0.44;
     state.diverter.angle += (targetAngle - state.diverter.angle) * Math.min(1, dt * 12);
@@ -923,6 +976,210 @@
         mote.y = 60;
       }
     }
+  }
+
+  // --------------------------------------------------------------------------
+  // Phase 6: Incoming Parts Spawning, Queuing & Processing Logic
+  // --------------------------------------------------------------------------
+
+  function getMeasuringPart() {
+    return state.parts.items.find((p) => p.phase === "measuring") || null;
+  }
+
+  /**
+   * Generates a new workshop part with a real width (in mm) and distinct shape.
+   */
+  function spawnIncomingPart() {
+    const bp =
+      PART_BLUEPRINTS[Math.floor(Math.random() * PART_BLUEPRINTS.length)];
+    const accents = [
+      PALETTE.crimson,
+      PALETTE.indigo,
+      PALETTE.sage,
+      PALETTE.ochre,
+      PALETTE.copperMid,
+    ];
+    const accent = accents[Math.floor(Math.random() * accents.length)];
+
+    let widthMm =
+      bp.minMm + Math.floor(Math.random() * (bp.maxMm - bp.minMm + 1));
+    if (widthMm === state.parts.lastWidthMm) {
+      widthMm =
+        widthMm + 4 <= bp.maxMm
+          ? widthMm + 4
+          : Math.max(bp.minMm, widthMm - 4);
+    }
+    state.parts.lastWidthMm = widthMm;
+
+    const widthPx = widthMm * CALIPER_CFG.pxPerMm;
+    state.parts.items.push({
+      id: state.parts.nextId++,
+      type: bp.type,
+      name: bp.name,
+      widthMm,
+      widthPx,
+      heightPx: bp.heightPx,
+      accent,
+      leftX: PARTS_CFG.spawnLeftX - widthPx,
+      y: CALIPER_CFG.centerY,
+      phase: "incoming", // "incoming" | "measuring" | "exiting"
+      exitRoute: "upper",
+      lockTimer: 0,
+      alpha: 1,
+    });
+  }
+
+  /**
+   * Moves incoming parts, stops the conveyor when a part enters the caliper,
+   * processes measured parts, and resumes the incoming conveyor afterwards.
+   */
+  function updateParts(dt, speedFactor) {
+    const beltDelta = BELT_SPEED * speedFactor * dt;
+    const measuringPart = getMeasuringPart();
+
+    if (measuringPart) {
+      // Halt incoming conveyor while the current part sits in the caliper
+      state.parts.incomingBeltStopped = true;
+      state.gameplay.targetWidthMm = measuringPart.widthMm;
+      syncCaliperToGameState(true);
+
+      if (state.gameplay.inTolerance) {
+        measuringPart.lockTimer += dt;
+        if (measuringPart.lockTimer >= PARTS_CFG.lockHoldSeconds) {
+          processCurrentPart(measuringPart, true);
+        }
+      } else {
+        measuringPart.lockTimer = Math.max(0, measuringPart.lockTimer - dt * 1.8);
+      }
+    } else {
+      // Resume incoming conveyor and advance queued parts toward the caliper
+      state.parts.incomingBeltStopped = false;
+      state.incomingBeltOffset = (state.incomingBeltOffset + beltDelta) % 32;
+
+      const incomingParts = state.parts.items
+        .filter((p) => p.phase === "incoming")
+        .sort((a, b) => b.leftX - a.leftX);
+
+      for (let i = 0; i < incomingParts.length; i++) {
+        const part = incomingParts[i];
+        let nextX = part.leftX + beltDelta;
+
+        if (i === 0) {
+          // Only one part may enter the measurement stage at a time
+          if (nextX >= CALIPER_CFG.fixedJawX) {
+            part.leftX = CALIPER_CFG.fixedJawX;
+            part.phase = "measuring";
+            part.lockTimer = 0;
+            state.parts.incomingBeltStopped = true;
+            state.gameplay.targetWidthMm = part.widthMm;
+            syncCaliperToGameState(false);
+            playWorkshopSound("latch");
+            break;
+          }
+          part.leftX = nextX;
+        } else {
+          const leadPart = incomingParts[i - 1];
+          const maxFollowX = Math.min(
+            PARTS_CFG.waitStopRightX - part.widthPx,
+            leadPart.leftX - PARTS_CFG.minSpacingPx - part.widthPx
+          );
+          part.leftX = Math.min(nextX, maxFollowX);
+        }
+      }
+
+      // Automatic part generation while incoming conveyor is running
+      if (!state.parts.incomingBeltStopped) {
+        state.parts.spawnCooldown -= dt;
+        const activeIncomingCount = state.parts.items.filter(
+          (p) => p.phase === "incoming"
+        ).length;
+
+        if (
+          state.parts.spawnCooldown <= 0 &&
+          activeIncomingCount < PARTS_CFG.maxQueuedIncoming
+        ) {
+          const leftmost = incomingParts[incomingParts.length - 1];
+          const entryClear =
+            !leftmost ||
+            leftmost.leftX >= PARTS_CFG.spawnLeftX + PARTS_CFG.minSpacingPx;
+          if (entryClear) {
+            spawnIncomingPart();
+            state.parts.spawnCooldown = PARTS_CFG.spawnIntervalSec / speedFactor;
+          }
+        }
+      }
+    }
+
+    // Advance processed parts smoothly through the diverter and output chutes
+    const exitSpeed = BELT_SPEED * 1.45 * speedFactor;
+    for (const part of state.parts.items) {
+      if (part.phase !== "exiting") {
+        continue;
+      }
+
+      const targetY = part.exitRoute === "upper" ? 296 : 474;
+      const chuteDropX = part.exitRoute === "upper" ? 1094 : 938;
+      const centerX = part.leftX + part.widthPx / 2;
+
+      if (centerX < chuteDropX) {
+        part.leftX += exitSpeed * dt;
+        if (part.leftX + part.widthPx / 2 > 714) {
+          part.y += (targetY - part.y) * Math.min(1, dt * 8);
+        }
+      } else {
+        part.y += exitSpeed * 1.35 * dt;
+        part.alpha = Math.max(0, part.alpha - dt * 2.4);
+      }
+    }
+
+    // Prune parts that have dropped into a catch basket
+    state.parts.items = state.parts.items.filter(
+      (p) => p.phase !== "exiting" || (p.alpha > 0.02 && p.y < 570)
+    );
+
+    // Tick floating confirmation feedback
+    if (state.parts.feedback) {
+      state.parts.feedback.timer -= dt;
+      if (state.parts.feedback.timer <= 0) {
+        state.parts.feedback = null;
+      }
+    }
+  }
+
+  /**
+   * Completes measurement on the current part, updates HUD metrics, sends the
+   * part down the active output route, and resumes the incoming conveyor.
+   */
+  function processCurrentPart(part, isMatch) {
+    const shift = LEVEL_SHIFTS[state.selectedLevel] || LEVEL_SHIFTS[1];
+    state.gameplay.partsProcessed += 1;
+
+    if (isMatch) {
+      const points = Math.round(100 * shift.speedMultiplier);
+      state.gameplay.correctCount += 1;
+      state.gameplay.score += points;
+      state.parts.feedback = {
+        text: `+${points} (${part.widthMm} mm MATCH)`,
+        color: "#6ee08e",
+        timer: 1.25,
+      };
+      playWorkshopSound("start");
+    } else {
+      state.parts.feedback = {
+        text: `MISCALIBRATED (${part.widthMm} mm)`,
+        color: "#ff8e72",
+        timer: 1.25,
+      };
+      playWorkshopSound("latch");
+    }
+
+    part.phase = "exiting";
+    part.exitRoute = state.diverter.route;
+    part.lockTimer = 0;
+
+    state.parts.incomingBeltStopped = false;
+    state.caliper.wasInTolerance = false;
+    updateHUD();
   }
 
   // --------------------------------------------------------------------------
@@ -947,6 +1204,7 @@
     drawIncomingEntryAndConveyor(ctx);
     drawMeasurementStage(ctx);
     drawRightOutputSystem(ctx);
+    drawWorkshopParts(ctx);
     drawShuttleWeftCaliper(ctx);
 
     drawWarmLightingAndAtmosphere(ctx);
@@ -1607,7 +1865,8 @@
       height: 48,
       rollerCount: 5,
       direction: 1,
-      label: "INCOMING FEED",
+      beltOffset: state.incomingBeltOffset,
+      label: state.parts.incomingBeltStopped ? "BELT HALTED" : "INCOMING FEED",
       labelX: 256,
     });
 
@@ -1944,15 +2203,23 @@
     ctx.fill();
 
     // Target tolerance badge & live millimeter measurement display
-    drawLabelPlaque(
-      ctx,
-      472,
-      446,
-      218,
-      24,
-      `TARGET: ${targetMm.toFixed(1)} mm (\u00b1${tolMm} mm)`,
-      10
-    );
+    const measuringPart = getMeasuringPart();
+    const targetBadgeText = measuringPart
+      ? `${measuringPart.name.toUpperCase()} \u2022 ${targetMm.toFixed(1)} mm (\u00b1${tolMm})`
+      : `AWAITING PART (\u00b1${tolMm} mm)`;
+
+    drawLabelPlaque(ctx, 472, 446, 218, 24, targetBadgeText, 9.5);
+
+    // Tolerance hold-to-lock progress bar when matching a part in the caliper
+    if (measuringPart && measuringPart.lockTimer > 0) {
+      const lockPct = clamp(
+        measuringPart.lockTimer / PARTS_CFG.lockHoldSeconds,
+        0,
+        1
+      );
+      ctx.fillStyle = "#5ce08a";
+      ctx.fillRect(476, 466, 210 * lockPct, 3);
+    }
 
     const atLimit =
       measuredMm <= CALIPER_CFG.minWidthMm || measuredMm >= CALIPER_CFG.maxWidthMm;
@@ -2327,6 +2594,189 @@
   }
 
   // --------------------------------------------------------------------------
+  // Phase 6: Workshop Parts Rendering
+  // --------------------------------------------------------------------------
+
+  /**
+   * Renders incoming, measuring, and exiting textile parts with distinct
+   * procedural silhouettes, width tags, and entry/chute clipping.
+   */
+  function drawWorkshopParts(ctx) {
+    if (state.parts.items.length === 0 && !state.parts.feedback) {
+      return;
+    }
+
+    ctx.save();
+
+    // Clip parts cleanly at the entry gate archway exit on the left (x >= 112)
+    ctx.beginPath();
+    ctx.rect(112, 240, CANVAS_WIDTH - 112, 340);
+    ctx.clip();
+
+    for (const part of state.parts.items) {
+      drawSingleWorkshopPart(ctx, part);
+    }
+
+    ctx.restore();
+
+    // Floating feedback banner in the lower inspection bay after processing
+    if (state.parts.feedback) {
+      const fb = state.parts.feedback;
+      ctx.save();
+      ctx.globalAlpha = clamp(fb.timer * 1.4, 0, 1);
+      ctx.font = "bold 11.5px Georgia, serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = "rgba(18, 11, 7, 0.92)";
+      drawRoundedRect(ctx, 484, 524, 194, 22, 5);
+      ctx.fill();
+      ctx.strokeStyle = fb.color;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.fillStyle = fb.color;
+      ctx.fillText(fb.text, 581, 535);
+      ctx.restore();
+    }
+  }
+
+  /**
+   * Draws an individual workshop part whose exact pixel width matches widthMm * 2.
+   */
+  function drawSingleWorkshopPart(ctx, part) {
+    const x = part.leftX;
+    const w = part.widthPx;
+    const h = part.heightPx;
+    const cy = part.y;
+    const top = cy - h / 2;
+
+    ctx.save();
+    ctx.globalAlpha = part.alpha;
+
+    // Soft drop shadow on belt/platen beneath the part
+    ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+    drawRoundedRect(ctx, x + 2, top + 4, w, h, 4);
+    ctx.fill();
+
+    if (part.type === "shuttle") {
+      // Pointed wooden boat shuttle with brass tips and recessed yarn spool
+      ctx.beginPath();
+      ctx.moveTo(x, cy);
+      ctx.quadraticCurveTo(x + w * 0.2, top, x + w * 0.5, top);
+      ctx.quadraticCurveTo(x + w * 0.8, top, x + w, cy);
+      ctx.quadraticCurveTo(x + w * 0.8, top + h, x + w * 0.5, top + h);
+      ctx.quadraticCurveTo(x + w * 0.2, top + h, x, cy);
+      ctx.closePath();
+      ctx.fillStyle = PALETTE.beamLight;
+      ctx.fill();
+      ctx.strokeStyle = PALETTE.beamDark;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      // Brass nose caps
+      ctx.fillStyle = PALETTE.brassMid;
+      ctx.fillRect(x + 1, cy - 3, 5, 6);
+      ctx.fillRect(x + w - 6, cy - 3, 5, 6);
+
+      // Recessed yarn core
+      drawRoundedRect(ctx, x + w * 0.24, cy - 5, w * 0.52, 10, 3);
+      ctx.fillStyle = part.accent;
+      ctx.fill();
+    } else if (part.type === "bobbin") {
+      // Turned oak flanges on both ends + wound yarn cylinder
+      const flangeW = Math.max(5, Math.min(8, w * 0.14));
+      ctx.fillStyle = part.accent;
+      ctx.fillRect(x + flangeW, top + 4, w - flangeW * 2, h - 8);
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.22)";
+      ctx.lineWidth = 1;
+      for (let tx = x + flangeW + 4; tx < x + w - flangeW - 2; tx += 5) {
+        ctx.beginPath();
+        ctx.moveTo(tx, top + 5);
+        ctx.lineTo(tx, top + h - 5);
+        ctx.stroke();
+      }
+      ctx.fillStyle = PALETTE.beamLight;
+      ctx.fillRect(x, top, flangeW, h);
+      ctx.fillRect(x + w - flangeW, top, flangeW, h);
+      ctx.strokeStyle = PALETTE.beamDark;
+      ctx.strokeRect(x, top, flangeW, h);
+      ctx.strokeRect(x + w - flangeW, top, flangeW, h);
+    } else if (part.type === "reed") {
+      // Wooden & brass weaving reed comb with steel vertical teeth
+      drawRoundedRect(ctx, x, top, w, h, 3);
+      ctx.fillStyle = PALETTE.beamMid;
+      ctx.fill();
+      ctx.strokeStyle = PALETTE.brassDark;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      ctx.fillStyle = "#1c140e";
+      ctx.fillRect(x + 4, top + 5, w - 8, h - 10);
+      ctx.strokeStyle = PALETTE.steelBright;
+      ctx.lineWidth = 1.2;
+      for (let rx = x + 7; rx < x + w - 5; rx += 4.5) {
+        ctx.beginPath();
+        ctx.moveTo(rx, top + 5);
+        ctx.lineTo(rx, top + h - 5);
+        ctx.stroke();
+      }
+    } else if (part.type === "weight") {
+      // Beveled industrial brass tension block
+      const blockGrad = ctx.createLinearGradient(x, top, x, top + h);
+      blockGrad.addColorStop(0, PALETTE.brassBright);
+      blockGrad.addColorStop(0.5, PALETTE.brassMid);
+      blockGrad.addColorStop(1, PALETTE.brassDark);
+      drawRoundedRect(ctx, x, top, w, h, 4);
+      ctx.fillStyle = blockGrad;
+      ctx.fill();
+      ctx.strokeStyle = "#2b1c07";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      ctx.fillStyle = PALETTE.ironDark;
+      ctx.fillRect(x + 6, cy - 2.5, Math.max(4, w - 12), 5);
+    } else {
+      // Jacquard punched tapestry card with corner clasps
+      drawRoundedRect(ctx, x, top, w, h, 3);
+      ctx.fillStyle = PALETTE.ivory;
+      ctx.fill();
+      ctx.strokeStyle = PALETTE.brassDark;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      ctx.fillStyle = part.accent;
+      ctx.fillRect(x + 3, top + 3, 5, h - 6);
+      ctx.fillRect(x + w - 8, top + 3, 5, h - 6);
+
+      ctx.fillStyle = "#2b1c08";
+      for (let hx = x + 13; hx < x + w - 11; hx += 8) {
+        ctx.beginPath();
+        ctx.arc(hx, cy - 4, 1.8, 0, Math.PI * 2);
+        ctx.arc(hx, cy + 4, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Stamp actual millimeter width tag above incoming/measuring parts
+    if (part.phase !== "exiting") {
+      ctx.font = "bold 9px Georgia, serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "bottom";
+      ctx.fillStyle = "rgba(18, 11, 7, 0.85)";
+      const tagW = 36;
+      const tagX = x + w / 2 - tagW / 2;
+      drawRoundedRect(ctx, tagX, top - 16, tagW, 13, 3);
+      ctx.fill();
+      ctx.fillStyle =
+        part.phase === "measuring" && state.gameplay.inTolerance
+          ? "#6ee08e"
+          : PALETTE.brassBright;
+      ctx.fillText(`${part.widthMm}mm`, x + w / 2, top - 4.5);
+    }
+
+    ctx.restore();
+  }
+
+  // --------------------------------------------------------------------------
   // 9. Warm Industrial Lighting, Dust Motes & Title Plaque
   // --------------------------------------------------------------------------
 
@@ -2446,7 +2896,18 @@
    * brass guide rails, rotating rollers, and a nameplate plaque.
    */
   function drawConveyorBelt(ctx, cfg) {
-    const { x, y, width, height, rollerCount, direction, label, labelX } = cfg;
+    const {
+      x,
+      y,
+      width,
+      height,
+      rollerCount,
+      direction,
+      beltOffset,
+      label,
+      labelX,
+    } = cfg;
+    const activeOffset = beltOffset !== undefined ? beltOffset : state.beltOffset;
 
     ctx.save();
 
@@ -2479,7 +2940,7 @@
     ctx.clip();
 
     const spacing = 32;
-    const offset = direction >= 0 ? state.beltOffset : spacing - state.beltOffset;
+    const offset = direction >= 0 ? activeOffset : spacing - activeOffset;
     for (let sx = trackX - spacing + offset; sx < trackX + trackW + spacing; sx += spacing) {
       ctx.fillStyle = "#3a2f25";
       ctx.fillRect(sx, trackY + 2, 7, trackH - 4);
@@ -2506,7 +2967,7 @@
       const rx = x + 20 + ((width - 40) * i) / (rollerCount - 1);
       const ry = y + height / 2;
       const r = i === 0 || i === rollerCount - 1 ? height * 0.32 : height * 0.18;
-      drawRoller(ctx, rx, ry, r, state.beltOffset * 0.14 * direction);
+      drawRoller(ctx, rx, ry, r, activeOffset * 0.14 * direction);
     }
 
     // Small engraved brass label tag above belt
