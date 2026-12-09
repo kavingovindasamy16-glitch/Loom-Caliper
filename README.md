@@ -50,6 +50,11 @@ Loom Caliper/
 - Zero-dependency **Web Audio API** sound synthesizer + procedural weaving-loft background music (starts strictly after first user interaction and respects **Sound ON/OFF** toggles immediately): button clicks, part workshop arrival, PASS chime, FAIL tone, ACCEPTED/REJECTED chute sounds, collision crash, and victory/retry fanfares.
 - Smooth `requestAnimationFrame` delta-timed canvas & CSS animations: belt weave bobbing, exponential caliper jaw easing, chute catch bounce & burst badges, warp shuttle shimmer trails, PASS/FAIL pulse rings, menu button hover sheen/stagger transitions, and level victory / Master Weaver confetti & shimmer effects.
 
+### UI Polish & Responsive Workshop Theme (Phase 18)
+- Consistent walnut-timber, aged-brass, crimson, and parchment color theme with high-contrast readable typography, accessible focus rings, and descriptive tooltips.
+- Refined desktop, tablet, and mobile responsive breakpoints across the HUD, Main Menu, Level Selection, 5 Level Intros, Pause, and Victory/Retry screens.
+- Machined caliper rail detailing (`MM` scale badge, tolerance LED glow), conveyor guide-rail rivets, and glowing output chute throats.
+
 ## How to Run Locally
 
 1. **Direct Browser Open**:

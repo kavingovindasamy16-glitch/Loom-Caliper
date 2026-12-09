@@ -78,16 +78,16 @@
         </div>
 
         <div class="hud-actions">
-          <button type="button" class="hud-btn hud-btn-accent" id="btnHudPause" aria-pressed="false">
+          <button type="button" class="hud-btn hud-btn-accent" id="btnHudPause" aria-pressed="false" title="Pause or Resume the active shift (Shortcut: P)">
             Pause
           </button>
-          <button type="button" class="hud-btn" id="btnHudRestart">
+          <button type="button" class="hud-btn" id="btnHudRestart" title="Restart the current shift from the first part">
             Restart
           </button>
-          <button type="button" class="hud-btn" id="btnHudSound" aria-pressed="true">
+          <button type="button" class="hud-btn" id="btnHudSound" aria-pressed="true" title="Toggle workshop sound effects and background music">
             Sound: ON
           </button>
-          <button type="button" class="hud-btn" id="btnHudMenu">
+          <button type="button" class="hud-btn" id="btnHudMenu" title="Return to the Main Menu (Shortcut: Esc)">
             Menu
           </button>
         </div>
@@ -209,19 +209,19 @@
           </div>
 
           <nav class="menu-buttons" aria-label="Main menu navigation">
-            <button type="button" class="menu-btn menu-btn-primary" id="btnPlay">
+            <button type="button" class="menu-btn menu-btn-primary" id="btnPlay" title="Start the currently active workshop shift">
               Play
             </button>
-            <button type="button" class="menu-btn" id="btnLevels">
+            <button type="button" class="menu-btn" id="btnLevels" title="Choose between Levels 1–5 and inspect saved Best Scores">
               Level Selection
             </button>
-            <button type="button" class="menu-btn" id="btnHowTo">
+            <button type="button" class="menu-btn" id="btnHowTo" title="Learn how to operate the shuttle-weft caliper, Feed Brake, and output chutes">
               How to Play
             </button>
-            <button type="button" class="menu-btn" id="btnSettings">
+            <button type="button" class="menu-btn" id="btnSettings" title="Adjust workshop audio, lighting, tolerance, and saved campaign progress">
               Settings
             </button>
-            <button type="button" class="menu-btn menu-btn-sound" id="btnSoundToggle" aria-pressed="true">
+            <button type="button" class="menu-btn menu-btn-sound" id="btnSoundToggle" aria-pressed="true" title="Toggle workshop sound effects and background music">
               <span class="sound-dot" aria-hidden="true"></span>
               <span id="soundToggleLabel">Sound: ON</span>
             </button>
@@ -295,10 +295,10 @@
           <p class="progress-status-note" id="progressStatusNote" role="status" hidden></p>
 
           <div class="modal-footer modal-footer-split">
-            <button type="button" class="menu-btn menu-btn-danger" id="btnResetProgress">Reset Progress</button>
+            <button type="button" class="menu-btn menu-btn-danger" id="btnResetProgress" title="Clear all saved level unlocks, best scores, and accuracies (with confirmation)">Reset Progress</button>
             <div class="modal-footer-group">
-              <button type="button" class="menu-btn" data-close-modal>Back</button>
-              <button type="button" class="menu-btn menu-btn-primary" id="btnStartSelectedLevel">Start Level 1</button>
+              <button type="button" class="menu-btn" data-close-modal title="Return to Main Menu">Back</button>
+              <button type="button" class="menu-btn menu-btn-primary" id="btnStartSelectedLevel" title="Enter the selected unlocked level">Start Level 1</button>
             </div>
           </div>
         </div>
@@ -315,15 +315,15 @@
               <span class="step-num">1</span>
               <div>
                 <h3>Adjust the Two-Jaw Caliper</h3>
-                <p>Drag the adjustable jaw (<strong>N2</strong>), click along the caliper rail, scroll the mouse wheel, or press <strong>&larr; / &rarr;</strong> (<code>A</code> / <code>D</code>) to measure width in millimeters (<strong>mm</strong>).</p>
+                <p>Drag jaw <strong>N2</strong>, click along the scale rail, scroll, or press <strong>&larr; / &rarr;</strong> (<code>A</code> / <code>D</code>). Hold <strong>Shift + &larr;/&rarr;</strong> for <code>0.5 mm</code> micro-adjustments.</p>
               </div>
             </div>
 
             <div class="howto-step">
               <span class="step-num">2</span>
               <div>
-                <h3>Measure in the Inspection Zone</h3>
-                <p>Incoming parts halt the belt inside the caliper. Match the part width within tolerance and press <strong>Enter</strong>, click <strong>Measure</strong>, or hold in the green zone to detect <strong>PASS</strong> / <strong>FAIL</strong>.</p>
+                <h3>Measure &amp; Dodge Hazards</h3>
+                <p>Match the width inside the green band and press <strong>Enter</strong> (or click <strong>Measure</strong>). Press <strong>B</strong> (or click <strong>Hold Feed</strong>) to pause incoming parts before warp threads, and wait for <strong>EXIT CLEAR</strong> before releasing!</p>
               </div>
             </div>
 
@@ -331,7 +331,7 @@
               <span class="step-num">3</span>
               <div>
                 <h3>Accept &amp; Reject Routing</h3>
-                <p>Measurements within tolerance <strong>PASS</strong> into the <strong>ACCEPTED</strong> chute; out-of-tolerance parts <strong>FAIL</strong> into the <strong>REJECTED</strong> chute.</p>
+                <p>Accurate measurements route cleanly into the <strong>ACCEPTED</strong> chest; errors or obstacle/warp collisions route to <strong>REJECTED</strong>.</p>
               </div>
             </div>
           </div>
@@ -371,9 +371,9 @@
                 <p>Allowed millimeter (&plusmn;mm) deviation for PASS detection</p>
               </div>
               <div class="stepper-control">
-                <button type="button" class="stepper-btn" id="settingTolMinus" aria-label="Decrease tolerance">&minus;</button>
-                <span class="stepper-value" id="settingTolValue">AUTO</span>
-                <button type="button" class="stepper-btn" id="settingTolPlus" aria-label="Increase tolerance">+</button>
+                <button type="button" class="stepper-btn" id="settingTolMinus" aria-label="Decrease tolerance" title="Tighten PASS tolerance by 0.5 mm">&minus;</button>
+                <span class="stepper-value" id="settingTolValue" title="Current PASS tolerance">AUTO</span>
+                <button type="button" class="stepper-btn" id="settingTolPlus" aria-label="Increase tolerance" title="Widen PASS tolerance by 0.5 mm">+</button>
               </div>
             </div>
 

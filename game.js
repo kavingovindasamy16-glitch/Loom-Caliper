@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * Loom Caliper - Phase 2..17: Complete Workshop, Audio & Animations
+ * Loom Caliper - Phase 2..18: Polished Workshop, UI, Audio & Progression
  * ============================================================================
  * Single-screen 1200x700 Canvas environment featuring:
  *  - Phase 3 Main Menu with Level Selection, How to Play, Settings & Sound
@@ -9,8 +9,8 @@
  *  - Phase 10–14 Five Levels (Beginner Weaver through Master Weaver Challenge)
  *  - Phase 15 Level Progression & Unlock System with localStorage persistence
  *  - Phase 16 Unified Collision & Failure System across all 5 levels
- *  - Phase 17 Web Audio SFX & Background Workshop Music + Smooth Measurement,
- *    Conveyor, Chute, Thread, Menu & Level Completion Animations
+ *  - Phase 17 Web Audio SFX & Background Workshop Music + Smooth Animations
+ *  - Phase 18 Cohesive Workshop UI Polish, Caliper/Chute Refinement & Tooltips
  *  - Wooden workshop walls, perspective planked floor, warm industrial lighting,
  *    decorative tapestry banners, textile threads, and mechanical drive systems
  *  - Left Side: Incoming parts entry hopper, incoming conveyor & animated rollers
@@ -4111,6 +4111,20 @@
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
+    // Brushed top specular highlight & knurled end grips on steel rail
+    ctx.fillStyle = "rgba(255, 255, 255, 0.22)";
+    ctx.fillRect(railX + 8, beamY - 7, railW - 16, 2);
+    ctx.strokeStyle = "rgba(20, 24, 28, 0.45)";
+    ctx.lineWidth = 1;
+    for (let kx = railX + 6; kx <= railX + 16; kx += 3) {
+      ctx.beginPath();
+      ctx.moveTo(kx, beamY - 6);
+      ctx.lineTo(kx, beamY + 6);
+      ctx.moveTo(railX + railW - (kx - railX), beamY - 6);
+      ctx.lineTo(railX + railW - (kx - railX), beamY + 6);
+      ctx.stroke();
+    }
+
     // Graduated Brass & Ivory Millimeter Scale Bar above the rail
     const scaleX = minX - 12;
     const scaleW = maxX - minX + 24;
@@ -4159,6 +4173,11 @@
         ctx.fillText(String(mm), tx, scaleY + 17);
       }
     }
+
+    ctx.fillStyle = PALETTE.copperDark;
+    ctx.font = "bold 7.2px Georgia, serif";
+    ctx.textAlign = "right";
+    ctx.fillText("MM", scaleX + scaleW - 5, scaleY + 18);
 
     // Physical brass end-stop pins marking minimum (10 mm) and maximum (80 mm)
     drawRivet(ctx, minX - 6, beamY, 4);
@@ -4234,6 +4253,16 @@
     );
 
     // Small tolerance indicator LED mounted beside the readout
+    if (measuringPart && inTol) {
+      const ledGlow = ctx.createRadialGradient(485, 480, 1, 485, 480, 12);
+      ledGlow.addColorStop(0, "rgba(92, 224, 138, 0.65)");
+      ledGlow.addColorStop(1, "rgba(92, 224, 138, 0)");
+      ctx.fillStyle = ledGlow;
+      ctx.beginPath();
+      ctx.arc(485, 480, 12, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
     ctx.beginPath();
     ctx.arc(485, 480, 5, 0, Math.PI * 2);
     ctx.fillStyle = measuringPart
@@ -4589,6 +4618,16 @@
     ctx.ellipse(x + width / 2, y + 4, width * 0.43, 6.5, 0, 0, Math.PI * 2);
     ctx.fillStyle = "#100a07";
     ctx.fill();
+
+    // Rim indicator highlight strip on mouth entrance
+    ctx.strokeStyle = isAccepted
+      ? "rgba(112, 226, 146, 0.55)"
+      : "rgba(255, 142, 114, 0.55)";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(x + 12, y + 12);
+    ctx.lineTo(x + width - 12, y + 12);
+    ctx.stroke();
 
     if (flash > 0.02) {
       const glowColor = isAccepted
@@ -5481,10 +5520,14 @@
     }
     ctx.restore();
 
-    // Top & bottom brass guide rails
+    // Top & bottom brass guide rails with end rivets
     ctx.fillStyle = PALETTE.brassDark;
     ctx.fillRect(trackX, y + 2, trackW, 3);
     ctx.fillRect(trackX, y + height - 5, trackW, 3);
+    ctx.fillStyle = "rgba(245, 214, 130, 0.25)";
+    ctx.fillRect(trackX, y + 2, trackW, 1);
+    drawRivet(ctx, x + 7, y + height / 2, 2.2);
+    drawRivet(ctx, x + width - 7, y + height / 2, 2.2);
 
     // Animated drive & idler rollers
     for (let i = 0; i < rollerCount; i++) {
