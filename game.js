@@ -1,16 +1,16 @@
 /**
  * ============================================================================
- * Loom Caliper - Phase 2..12: Workshop, Menu, HUD, Caliper & Levels 1–3
+ * Loom Caliper - Phase 2..13: Workshop, Menu, HUD, Caliper & Levels 1–4
  * ============================================================================
  * Single-screen 1200x700 Canvas environment featuring:
  *  - Phase 3 Main Menu with Level Selection, How to Play, Settings & Sound
  *  - Phase 4..9 Live Game HUD, Resource Supply, Measurement Detection & Chutes
  *  - Phase 5 Horizontal Two-Jaw Shuttle-Weft Caliper
  *  - Phase 10 Level 1: Beginner Weaver (15 parts, 80% accuracy, Easy, No Hazards)
- *  - Phase 11 Level 2: Thread Pressure (20 parts, 85% accuracy, Medium, Moving
- *    Warp Thread hazards)
- *  - Phase 12 Level 3: Precision Workshop (25 parts, 88% accuracy, Hard,
- *    Narrow / Medium / Wide part categories with per-category tolerances)
+ *  - Phase 11 Level 2: Thread Pressure (20 parts, 85% accuracy, Medium)
+ *  - Phase 12 Level 3: Precision Workshop (25 parts, 88% accuracy, Hard)
+ *  - Phase 13 Level 4: Tangled Loom Emergency (30 parts, 90% accuracy, Very
+ *    Hard, 4 multi-pattern warp threads with nearby hazard warnings)
  *  - Wooden workshop walls, perspective planked floor, warm industrial lighting,
  *    decorative tapestry banners, textile threads, and mechanical drive systems
  *  - Left Side: Incoming parts entry hopper, incoming conveyor & animated rollers
@@ -81,6 +81,25 @@
       hasThreadHazards: true,
       hazardSpeedMultiplier: 1.15,
       useCategories: true,
+    },
+    4: {
+      id: 4,
+      tag: "LEVEL 4",
+      name: "Tangled Loom Emergency",
+      difficulty: "Very Hard",
+      hazards: "4 Multi-Pattern Threads",
+      speedMultiplier: 1.55,
+      durationSeconds: 210,
+      totalSupply: 30,
+      targetQuota: 27,
+      requiredAccuracy: 90,
+      targetWidthMm: 42,
+      toleranceMm: 1.5,
+      hasThreadHazards: true,
+      hazardSpeedMultiplier: 1.22,
+      useEmergencyThreads: true,
+      useCategories: true,
+      categoryToleranceScale: 0.85,
     },
   };
 
@@ -270,42 +289,11 @@
       hovered: false,
     },
 
-    // Phase 11: Moving warp thread hazards (active in Level 2)
+    // Phase 11 & 13: Moving warp thread hazards (Levels 2–4)
     hazards: {
       enabled: false,
       snagCount: 0,
-      threads: [
-        {
-          id: 1,
-          x: 792,
-          lane: "upper",
-          topAnchorY: 212,
-          botAnchorY: 336,
-          minY: 222,
-          maxY: 304,
-          dangerMinY: 268,
-          dangerMaxY: 316,
-          speed: 1.45,
-          phase: 0,
-          hazardY: 222,
-          isDangerous: false,
-        },
-        {
-          id: 2,
-          x: 854,
-          lane: "lower",
-          topAnchorY: 426,
-          botAnchorY: 554,
-          minY: 462,
-          maxY: 544,
-          dangerMinY: 454,
-          dangerMaxY: 502,
-          speed: 1.32,
-          phase: 2.2,
-          hazardY: 544,
-          isDangerous: false,
-        },
-      ],
+      threads: [],
       sparks: [],
     },
 
@@ -630,7 +618,15 @@
       `${shift.difficulty} \u2022 ${shift.hazards}`;
     state.ui.btnBeginLevel.textContent = `Start Level ${shift.id}`;
 
-    if (shift.useCategories) {
+    if (shift.useEmergencyThreads) {
+      state.ui.introLead.textContent =
+        "Emergency on the main loom! Four warp threads with distinct movement patterns sweep across both exit lanes while strict tolerances apply.";
+      state.ui.introSteps.innerHTML = [
+        `<li>Measure all <strong>${shift.totalSupply} multi-category parts</strong> accurately to achieve at least <strong>${shift.requiredAccuracy}% accuracy (${shift.targetQuota}+ accepted)</strong>.</li>`,
+        "<li><strong>4 Multi-Pattern Threads:</strong> Sine, Triangle, Pulse, and Bounce warp shuttles sweep across Upper and Lower exit conveyors.</li>",
+        "<li>Watch the <strong>WARN</strong> / <strong>HAZARD</strong> beacons and nearby alert rings—wait for an <strong>EXIT CLEAR</strong> window before releasing!</li>",
+      ].join("");
+    } else if (shift.useCategories) {
       state.ui.introLead.textContent =
         "Precision mastery! Measure 25 parts across three width categories, each with its own strict tolerance limit and moving warp threads.";
       state.ui.introSteps.innerHTML = [
@@ -757,10 +753,7 @@
     state.hazards.enabled = Boolean(shift.hasThreadHazards);
     state.hazards.snagCount = 0;
     state.hazards.sparks = [];
-    for (const thread of state.hazards.threads) {
-      thread.hazardY = thread.lane === "upper" ? thread.minY : thread.maxY;
-      thread.isDangerous = false;
-    }
+    state.hazards.threads = buildHazardThreads(shift);
 
     state.caliper.currentWidthMm = CALIPER_CFG.defaultWidthMm;
     state.caliper.targetWidthMm = CALIPER_CFG.defaultWidthMm;
@@ -1468,7 +1461,15 @@
     let widthMm;
     let categoryMeta = null;
 
-    if (shift.useCategories) {
+    if (shift.useEmergencyThreads) {
+      state.ui.introLead.textContent =
+        "Emergency on the main loom! Four warp threads with distinct movement patterns sweep across both exit lanes while strict tolerances apply.";
+      state.ui.introSteps.innerHTML = [
+        `<li>Measure all <strong>${shift.totalSupply} multi-category parts</strong> accurately to achieve at least <strong>${shift.requiredAccuracy}% accuracy (${shift.targetQuota}+ accepted)</strong>.</li>`,
+        "<li><strong>4 Multi-Pattern Threads:</strong> Sine, Triangle, Pulse, and Bounce warp shuttles sweep across Upper and Lower exit conveyors.</li>",
+        "<li>Watch the <strong>WARN</strong> / <strong>HAZARD</strong> beacons and nearby alert rings—wait for an <strong>EXIT CLEAR</strong> window before releasing!</li>",
+      ].join("");
+    } else if (shift.useCategories) {
       // Cycle/balance across Narrow, Medium, and Wide categories in Level 3
       const catIndex =
         (state.gameplay.partsSpawned - 1 + Math.floor(Math.random() * 2)) %
@@ -1503,6 +1504,11 @@
     }
     state.parts.lastWidthMm = widthMm;
 
+    const catScale = shift.categoryToleranceScale || 1.0;
+    const resolvedCategoryTol = categoryMeta
+      ? Math.max(1.0, Math.round(categoryMeta.toleranceMm * catScale * 10) / 10)
+      : null;
+
     const widthPx = widthMm * CALIPER_CFG.pxPerMm;
     state.parts.items.push({
       id: state.parts.nextId++,
@@ -1510,7 +1516,7 @@
       name: bp.name,
       categoryLabel: categoryMeta ? categoryMeta.label : null,
       categoryShort: categoryMeta ? categoryMeta.shortTag : null,
-      categoryToleranceMm: categoryMeta ? categoryMeta.toleranceMm : null,
+      categoryToleranceMm: resolvedCategoryTol,
       categoryColor: categoryMeta ? categoryMeta.badgeColor : null,
       widthMm,
       widthPx,
@@ -1531,7 +1537,147 @@
   }
 
   /**
-   * Phase 11: Smoothly animates moving warp thread hazards across Level 2 lanes.
+   * Phase 11 & 13: Builds level-specific warp thread configurations.
+   */
+  function buildHazardThreads(shift) {
+    if (!shift.hasThreadHazards) {
+      return [];
+    }
+
+    if (shift.useEmergencyThreads) {
+      return [
+        {
+          id: 1,
+          x: 788,
+          lane: "upper",
+          pattern: "sine",
+          topAnchorY: 212,
+          botAnchorY: 336,
+          minY: 220,
+          maxY: 304,
+          dangerMinY: 268,
+          dangerMaxY: 316,
+          speed: 1.5,
+          phase: 0,
+          hazardY: 220,
+          isDangerous: false,
+          isApproaching: false,
+          nearbyPart: false,
+        },
+        {
+          id: 2,
+          x: 966,
+          lane: "upper",
+          pattern: "triangle",
+          topAnchorY: 212,
+          botAnchorY: 336,
+          minY: 220,
+          maxY: 304,
+          dangerMinY: 268,
+          dangerMaxY: 316,
+          speed: 1.5,
+          phase: 4.1,
+          hazardY: 220,
+          isDangerous: false,
+          isApproaching: false,
+          nearbyPart: false,
+        },
+        {
+          id: 3,
+          x: 782,
+          lane: "lower",
+          pattern: "pulse",
+          topAnchorY: 426,
+          botAnchorY: 554,
+          minY: 462,
+          maxY: 544,
+          dangerMinY: 454,
+          dangerMaxY: 502,
+          speed: 1.45,
+          phase: 0.8,
+          hazardY: 544,
+          isDangerous: false,
+          isApproaching: false,
+          nearbyPart: false,
+        },
+        {
+          id: 4,
+          x: 860,
+          lane: "lower",
+          pattern: "bounce",
+          topAnchorY: 426,
+          botAnchorY: 554,
+          minY: 462,
+          maxY: 544,
+          dangerMinY: 454,
+          dangerMaxY: 502,
+          speed: 1.38,
+          phase: 0.4,
+          hazardY: 544,
+          isDangerous: false,
+          isApproaching: false,
+          nearbyPart: false,
+        },
+      ];
+    }
+
+    return [
+      {
+        id: 1,
+        x: 792,
+        lane: "upper",
+        pattern: "sine",
+        topAnchorY: 212,
+        botAnchorY: 336,
+        minY: 222,
+        maxY: 304,
+        dangerMinY: 268,
+        dangerMaxY: 316,
+        speed: 1.45,
+        phase: 0,
+        hazardY: 222,
+        isDangerous: false,
+        isApproaching: false,
+        nearbyPart: false,
+      },
+      {
+        id: 2,
+        x: 854,
+        lane: "lower",
+        pattern: "sine",
+        topAnchorY: 426,
+        botAnchorY: 554,
+        minY: 462,
+        maxY: 544,
+        dangerMinY: 454,
+        dangerMaxY: 502,
+        speed: 1.32,
+        phase: 2.2,
+        hazardY: 544,
+        isDangerous: false,
+        isApproaching: false,
+        nearbyPart: false,
+      },
+    ];
+  }
+
+  function computeThreadWave(pattern, time, speed, phase) {
+    const arg = time * speed + phase;
+    if (pattern === "triangle") {
+      const cyc = ((arg / (Math.PI * 2)) % 1 + 1) % 1;
+      return cyc < 0.5 ? cyc * 2 : 2 - cyc * 2;
+    }
+    if (pattern === "pulse") {
+      return Math.pow(Math.max(0, Math.sin(arg)), 1.75);
+    }
+    if (pattern === "bounce") {
+      return Math.abs(Math.sin(arg * 0.65));
+    }
+    return (Math.sin(arg) + 1) * 0.5;
+  }
+
+  /**
+   * Phase 11 & 13: Smoothly animates moving warp thread hazards & nearby alerts.
    */
   function updateHazards(dt) {
     if (!state.hazards.enabled) {
@@ -1540,16 +1686,36 @@
 
     const shift = LEVEL_SHIFTS[state.selectedLevel] || LEVEL_SHIFTS[1];
     const hazardSpeedMult = shift.hazardSpeedMultiplier || 1.0;
+    const exitingParts = state.parts.items.filter(
+      (p) => p.phase === "exiting" && !p.enteredChute && !p.hitHazard
+    );
 
     for (const thread of state.hazards.threads) {
-      const wave =
-        (Math.sin(state.elapsedTime * thread.speed * hazardSpeedMult + thread.phase) +
-          1) *
-        0.5;
+      const wave = computeThreadWave(
+        thread.pattern,
+        state.elapsedTime,
+        thread.speed * hazardSpeedMult,
+        thread.phase
+      );
       thread.hazardY = thread.minY + wave * (thread.maxY - thread.minY);
       thread.isDangerous =
         thread.hazardY >= thread.dangerMinY &&
         thread.hazardY <= thread.dangerMaxY;
+      thread.isApproaching =
+        !thread.isDangerous &&
+        thread.hazardY >= thread.dangerMinY - 22 &&
+        thread.hazardY <= thread.dangerMaxY + 22;
+
+      thread.nearbyPart =
+        (thread.isDangerous || thread.isApproaching) &&
+        exitingParts.some((part) => {
+          const cx = part.leftX + part.widthPx / 2;
+          return (
+            part.exitRoute === thread.lane &&
+            cx >= thread.x - 105 &&
+            cx <= thread.x + 28
+          );
+        });
     }
 
     for (const spark of state.hazards.sparks) {
@@ -1727,7 +1893,7 @@
         part.y += exitSpeed * 1.45 * dt;
         part.rotation = clamp(part.rotation + 1.9 * dt, 0, 0.55);
 
-        if (!part.enteredChute) {
+        if (!part.enteredChute && part.y >= targetY - 12) {
           part.enteredChute = true;
           if (part.exitRoute === "upper") {
             state.chutes.acceptFlash = 1.0;
@@ -3509,7 +3675,7 @@
   }
 
   /**
-   * Phase 11: Draws Level 2's moving warp thread hazards across the exit lanes.
+   * Phase 11 & 13: Draws moving warp thread hazards, nearby alerts & exit beacon.
    */
   function drawMovingWarpThreads(ctx) {
     if (!state.hazards.enabled) {
@@ -3518,8 +3684,25 @@
 
     ctx.save();
 
+    let upperAnyDanger = false;
+    let upperAnyWarn = false;
+
     for (const thread of state.hazards.threads) {
-      const { x, topAnchorY, botAnchorY, hazardY, isDangerous, lane } = thread;
+      const {
+        x,
+        topAnchorY,
+        botAnchorY,
+        hazardY,
+        isDangerous,
+        isApproaching,
+        nearbyPart,
+        lane,
+      } = thread;
+
+      if (lane === "upper") {
+        if (isDangerous) upperAnyDanger = true;
+        if (isApproaching) upperAnyWarn = true;
+      }
 
       // Brass upper & lower guide pulley anchors
       drawRivet(ctx, x, topAnchorY, 5.5);
@@ -3528,18 +3711,33 @@
       // Taut vertical warp strand with slight tension vibration
       const vib = Math.sin(state.elapsedTime * 18 + thread.id) * 0.8;
       ctx.strokeStyle = isDangerous
-        ? "rgba(255, 118, 98, 0.85)"
-        : "rgba(243, 207, 114, 0.45)";
-      ctx.lineWidth = isDangerous ? 2.6 : 1.8;
+        ? "rgba(255, 118, 98, 0.88)"
+        : isApproaching
+          ? "rgba(255, 198, 94, 0.72)"
+          : "rgba(243, 207, 114, 0.42)";
+      ctx.lineWidth = isDangerous ? 2.6 : isApproaching ? 2.1 : 1.7;
       ctx.beginPath();
       ctx.moveTo(x, topAnchorY);
       ctx.quadraticCurveTo(x + vib, (topAnchorY + botAnchorY) / 2, x, botAnchorY);
       ctx.stroke();
 
-      // Warning halo around active warp snag shuttle
-      if (isDangerous) {
+      // Nearby part pulsing warning ring
+      if (nearbyPart) {
+        const pulseR = 24 + Math.sin(state.elapsedTime * 16) * 5;
+        ctx.strokeStyle = "rgba(255, 128, 96, 0.9)";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(x, hazardY, pulseR, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Warning halo around active or approaching warp snag shuttle
+      if (isDangerous || isApproaching) {
+        const glowColor = isDangerous
+          ? "rgba(255, 95, 72, 0.65)"
+          : "rgba(255, 192, 84, 0.45)";
         const glow = ctx.createRadialGradient(x, hazardY, 2, x, hazardY, 28);
-        glow.addColorStop(0, "rgba(255, 95, 72, 0.65)");
+        glow.addColorStop(0, glowColor);
         glow.addColorStop(1, "rgba(255, 95, 72, 0)");
         ctx.fillStyle = glow;
         ctx.beginPath();
@@ -3554,26 +3752,45 @@
       ctx.lineTo(x, hazardY + 16);
       ctx.lineTo(x - 9, hazardY);
       ctx.closePath();
-      ctx.fillStyle = isDangerous ? "#d94338" : PALETTE.brassMid;
+      ctx.fillStyle = isDangerous
+        ? "#d94338"
+        : isApproaching
+          ? "#e09a36"
+          : PALETTE.brassMid;
       ctx.fill();
       ctx.strokeStyle = isDangerous ? "#ffd6c9" : "#2b1c07";
       ctx.lineWidth = 1.6;
       ctx.stroke();
 
-      // Lane status tag ("CLEAR" vs "HAZARD") beside upper/lower anchor
+      // Lane status tag ("CLEAR" vs "WARN" vs "HAZARD") beside anchor
       const tagY = lane === "upper" ? topAnchorY - 15 : botAnchorY + 15;
-      drawLabelPlaque(
-        ctx,
-        x - 28,
-        tagY - 7,
-        56,
-        14,
-        isDangerous ? "HAZARD" : "CLEAR",
-        8,
-        null,
-        isDangerous ? "#ff8e72" : "#70e292"
-      );
+      const tagText = nearbyPart
+        ? "! NEARBY !"
+        : isDangerous
+          ? "HAZARD"
+          : isApproaching
+            ? "WARN"
+            : "CLEAR";
+      const tagColor = isDangerous || nearbyPart
+        ? "#ff8e72"
+        : isApproaching
+          ? "#ffd278"
+          : "#70e292";
+      drawLabelPlaque(ctx, x - 30, tagY - 7, 60, 14, tagText, 7.8, null, tagColor);
     }
+
+    // Exit Gate Warning Beacon beside the diverter so player spots release windows
+    const exitText = upperAnyDanger
+      ? "LANE HAZARD"
+      : upperAnyWarn
+        ? "THREAD WARN"
+        : "EXIT CLEAR";
+    const exitColor = upperAnyDanger
+      ? "#ff8e72"
+      : upperAnyWarn
+        ? "#ffd278"
+        : "#70e292";
+    drawLabelPlaque(ctx, 704, 344, 72, 16, exitText, 7.6, null, exitColor);
 
     // Collision spark bursts on thread snag
     for (const spark of state.hazards.sparks) {
