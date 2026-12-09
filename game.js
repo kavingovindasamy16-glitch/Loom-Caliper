@@ -1,17 +1,17 @@
 /**
  * ============================================================================
- * Loom Caliper - Phase 2..8: Workshop, Menu, HUD, Caliper, Parts, Detection & Chutes
+ * Loom Caliper - Phase 2..9: Workshop, Menu, HUD, Caliper, Parts, Chutes & Supply
  * ============================================================================
  * Single-screen 1200x700 Canvas environment featuring:
  *  - Phase 3 Main Menu with Level Selection, How to Play, Settings & Sound
- *  - Phase 4 Live Game HUD (score, countdown timer, accuracy, processed count,
- *    accepted/rejected totals, target progress, level, Pause/Resume & Restart)
- *  - Phase 5 Horizontal Two-Jaw Shuttle-Weft Caliper with smooth left/right
- *    keyboard & mouse control, millimeter (mm) readout, min/max limits & tolerance
+ *  - Phase 4..9 Live Game HUD (score, timer, accuracy, supply remaining,
+ *    processed/accepted/rejected counts, target progress, Pause & Restart)
+ *  - Phase 5 Horizontal Two-Jaw Shuttle-Weft Caliper
  *  - Phase 6 Incoming Parts System with auto-spawning & belt halt/resume
  *  - Phase 7 Exact Measurement Detection (PASS/FAIL & millimeter diff)
- *  - Phase 8 Two Visually Distinct Output Chutes (ACCEPTED & REJECTED) with
- *    animated chute drops and live accepted/rejected counters
+ *  - Phase 8 Two Visually Distinct Output Chutes (ACCEPTED & REJECTED)
+ *  - Phase 9 Resource Management System with per-level part supply limits,
+ *    supply depletion guard, target quota tracking, and accuracy rewards/penalties
  *  - Wooden workshop walls, perspective planked floor, warm industrial lighting,
  *    decorative tapestry banners, textile threads, and mechanical drive systems
  *  - Left Side: Incoming parts entry hopper, incoming conveyor & animated rollers
@@ -34,9 +34,9 @@
   const DUST_MOTE_COUNT = 42;
 
   const LEVEL_SHIFTS = {
-    1: { id: 1, tag: "SHIFT I", name: "Apprentice Bench", speedMultiplier: 1.0, durationSeconds: 120, targetQuota: 12, targetWidthMm: 42, toleranceMm: 4 },
-    2: { id: 2, tag: "SHIFT II", name: "Guild Tapestry Loom", speedMultiplier: 1.25, durationSeconds: 105, targetQuota: 16, targetWidthMm: 54, toleranceMm: 3 },
-    3: { id: 3, tag: "SHIFT III", name: "Master Weaver's Rush", speedMultiplier: 1.5, durationSeconds: 90, targetQuota: 20, targetWidthMm: 34, toleranceMm: 2 },
+    1: { id: 1, tag: "SHIFT I", name: "Apprentice Bench", speedMultiplier: 1.0, durationSeconds: 120, totalSupply: 16, targetQuota: 12, targetWidthMm: 42, toleranceMm: 4 },
+    2: { id: 2, tag: "SHIFT II", name: "Guild Tapestry Loom", speedMultiplier: 1.25, durationSeconds: 105, totalSupply: 20, targetQuota: 16, targetWidthMm: 54, toleranceMm: 3 },
+    3: { id: 3, tag: "SHIFT III", name: "Master Weaver's Rush", speedMultiplier: 1.5, durationSeconds: 90, totalSupply: 24, targetQuota: 20, targetWidthMm: 34, toleranceMm: 2 },
   };
 
   // Horizontal two-jaw caliper mechanical limits & millimeter calibration
@@ -144,14 +144,17 @@
     audioCtx: null,
     ui: {},
 
-    // Phase 4..8: Live gameplay metrics, shift timer & detection state binding
+    // Phase 4..9: Live gameplay metrics, resource supply & detection binding
     gameplay: {
       score: 0,
       timeRemaining: 120,
+      totalSupply: 16,
+      partsSpawned: 0,
       partsProcessed: 0,
       correctCount: 0,
       acceptedCount: 0,
       rejectedCount: 0,
+      streak: 0,
       paused: false,
       measuredWidthMm: CALIPER_CFG.defaultWidthMm,
       targetWidthMm: 42,
@@ -251,6 +254,7 @@
       hudScore: document.getElementById("hudScore"),
       hudTimer: document.getElementById("hudTimer"),
       hudAccuracy: document.getElementById("hudAccuracy"),
+      hudSupply: document.getElementById("hudSupply"),
       hudProcessed: document.getElementById("hudProcessed"),
       hudAccepted: document.getElementById("hudAccepted"),
       hudRejected: document.getElementById("hudRejected"),
@@ -497,10 +501,13 @@
     const shift = LEVEL_SHIFTS[state.selectedLevel] || LEVEL_SHIFTS[1];
     state.gameplay.score = 0;
     state.gameplay.timeRemaining = shift.durationSeconds;
+    state.gameplay.totalSupply = shift.totalSupply;
+    state.gameplay.partsSpawned = 0;
     state.gameplay.partsProcessed = 0;
     state.gameplay.correctCount = 0;
     state.gameplay.acceptedCount = 0;
     state.gameplay.rejectedCount = 0;
+    state.gameplay.streak = 0;
     state.gameplay.paused = false;
     state.gameplay.targetWidthMm = shift.targetWidthMm;
     state.gameplay.toleranceMm = getActiveToleranceMm();
@@ -580,17 +587,20 @@
     const {
       score,
       timeRemaining,
+      totalSupply,
       partsProcessed,
       correctCount,
       acceptedCount,
       rejectedCount,
     } = state.gameplay;
+    const supplyRemaining = Math.max(0, totalSupply - partsProcessed);
     const accuracy =
       partsProcessed > 0 ? Math.round((correctCount / partsProcessed) * 100) : 0;
     const targetPct = Math.min(
       100,
       Math.round((acceptedCount / shift.targetQuota) * 100)
     );
+    const targetMet = acceptedCount >= shift.targetQuota;
 
     state.ui.hudLevelNumber.textContent = `LEVEL ${shift.id}`;
     state.ui.hudLevelName.textContent = shift.name;
@@ -601,11 +611,16 @@
     }
     state.ui.hudTimer.classList.toggle("is-low", timeRemaining <= 15);
     state.ui.hudAccuracy.textContent = `${accuracy}%`;
+    state.ui.hudSupply.textContent = `${supplyRemaining} / ${totalSupply}`;
+    state.ui.hudSupply.classList.toggle("is-low", supplyRemaining > 0 && supplyRemaining <= 3);
+    state.ui.hudSupply.classList.toggle("is-empty", supplyRemaining === 0);
     state.ui.hudProcessed.textContent = String(partsProcessed);
     state.ui.hudAccepted.textContent = String(acceptedCount);
     state.ui.hudRejected.textContent = String(rejectedCount);
     state.ui.hudTargetText.textContent = `${acceptedCount} / ${shift.targetQuota}`;
+    state.ui.hudTargetText.classList.toggle("is-met", targetMet);
     state.ui.hudTargetBar.style.width = `${targetPct}%`;
+    state.ui.hudTargetBar.classList.toggle("is-met", targetMet);
     state.ui.hudTargetBarWrap.setAttribute("aria-valuenow", String(targetPct));
   }
 
@@ -1091,9 +1106,14 @@
   }
 
   /**
-   * Generates a new workshop part with a real width (in mm) and distinct shape.
+   * Generates a new workshop part if supply remains in the current shift.
    */
   function spawnIncomingPart() {
+    if (state.gameplay.partsSpawned >= state.gameplay.totalSupply) {
+      return;
+    }
+
+    state.gameplay.partsSpawned += 1;
     const bp =
       PART_BLUEPRINTS[Math.floor(Math.random() * PART_BLUEPRINTS.length)];
     const accents = [
@@ -1130,6 +1150,7 @@
       exitRoute: "upper",
       rotation: 0,
       enteredChute: false,
+      processed: false,
       lockTimer: 0,
       alpha: 1,
     });
@@ -1158,59 +1179,71 @@
         measuringPart.lockTimer = Math.max(0, measuringPart.lockTimer - dt * 1.8);
       }
     } else {
-      // Resume incoming conveyor and advance queued parts toward the caliper
-      state.parts.incomingBeltStopped = false;
-      state.incomingBeltOffset = (state.incomingBeltOffset + beltDelta) % 32;
-
       const incomingParts = state.parts.items
         .filter((p) => p.phase === "incoming")
         .sort((a, b) => b.leftX - a.leftX);
 
-      for (let i = 0; i < incomingParts.length; i++) {
-        const part = incomingParts[i];
-        let nextX = part.leftX + beltDelta;
+      const supplyDepleted =
+        state.gameplay.partsSpawned >= state.gameplay.totalSupply &&
+        incomingParts.length === 0;
 
-        if (i === 0) {
-          // Only one part may enter the measurement stage at a time
-          if (nextX >= CALIPER_CFG.fixedJawX) {
-            part.leftX = CALIPER_CFG.fixedJawX;
-            part.phase = "measuring";
-            part.lockTimer = 0;
-            state.parts.incomingBeltStopped = true;
-            state.gameplay.targetWidthMm = part.widthMm;
-            syncCaliperToGameState(false);
-            playWorkshopSound("latch");
-            break;
+      if (supplyDepleted) {
+        // Stop incoming feed once all supplied parts have entered the bench
+        state.parts.incomingBeltStopped = true;
+      } else {
+        // Resume incoming conveyor and advance queued parts toward the caliper
+        state.parts.incomingBeltStopped = false;
+        state.incomingBeltOffset = (state.incomingBeltOffset + beltDelta) % 32;
+
+        for (let i = 0; i < incomingParts.length; i++) {
+          const part = incomingParts[i];
+          let nextX = part.leftX + beltDelta;
+
+          if (i === 0) {
+            // Only one part may enter the measurement stage at a time
+            if (nextX >= CALIPER_CFG.fixedJawX) {
+              part.leftX = CALIPER_CFG.fixedJawX;
+              part.phase = "measuring";
+              part.lockTimer = 0;
+              state.parts.incomingBeltStopped = true;
+              state.gameplay.targetWidthMm = part.widthMm;
+              syncCaliperToGameState(false);
+              playWorkshopSound("latch");
+              break;
+            }
+            part.leftX = nextX;
+          } else {
+            const leadPart = incomingParts[i - 1];
+            const maxFollowX = Math.min(
+              PARTS_CFG.waitStopRightX - part.widthPx,
+              leadPart.leftX - PARTS_CFG.minSpacingPx - part.widthPx
+            );
+            part.leftX = Math.min(nextX, maxFollowX);
           }
-          part.leftX = nextX;
-        } else {
-          const leadPart = incomingParts[i - 1];
-          const maxFollowX = Math.min(
-            PARTS_CFG.waitStopRightX - part.widthPx,
-            leadPart.leftX - PARTS_CFG.minSpacingPx - part.widthPx
-          );
-          part.leftX = Math.min(nextX, maxFollowX);
         }
-      }
 
-      // Automatic part generation while incoming conveyor is running
-      if (!state.parts.incomingBeltStopped) {
-        state.parts.spawnCooldown -= dt;
-        const activeIncomingCount = state.parts.items.filter(
-          (p) => p.phase === "incoming"
-        ).length;
-
+        // Automatic part generation while supply remains and belt is running
         if (
-          state.parts.spawnCooldown <= 0 &&
-          activeIncomingCount < PARTS_CFG.maxQueuedIncoming
+          !state.parts.incomingBeltStopped &&
+          state.gameplay.partsSpawned < state.gameplay.totalSupply
         ) {
-          const leftmost = incomingParts[incomingParts.length - 1];
-          const entryClear =
-            !leftmost ||
-            leftmost.leftX >= PARTS_CFG.spawnLeftX + PARTS_CFG.minSpacingPx;
-          if (entryClear) {
-            spawnIncomingPart();
-            state.parts.spawnCooldown = PARTS_CFG.spawnIntervalSec / speedFactor;
+          state.parts.spawnCooldown -= dt;
+          const activeIncomingCount = state.parts.items.filter(
+            (p) => p.phase === "incoming"
+          ).length;
+
+          if (
+            state.parts.spawnCooldown <= 0 &&
+            activeIncomingCount < PARTS_CFG.maxQueuedIncoming
+          ) {
+            const leftmost = incomingParts[incomingParts.length - 1];
+            const entryClear =
+              !leftmost ||
+              leftmost.leftX >= PARTS_CFG.spawnLeftX + PARTS_CFG.minSpacingPx;
+            if (entryClear) {
+              spawnIncomingPart();
+              state.parts.spawnCooldown = PARTS_CFG.spawnIntervalSec / speedFactor;
+            }
           }
         }
       }
@@ -1302,14 +1335,31 @@
    * parts to their respective chutes, and resumes the incoming conveyor.
    */
   function processCurrentPart(part, detection) {
+    if (
+      part.processed ||
+      state.gameplay.partsProcessed >= state.gameplay.totalSupply
+    ) {
+      return;
+    }
+
+    part.processed = true;
     const shift = LEVEL_SHIFTS[state.selectedLevel] || LEVEL_SHIFTS[1];
     const signedDiff = formatSignedDiffMm(detection.diffMm);
 
     state.gameplay.partsProcessed += 1;
 
     if (detection.passed) {
-      const precisionBonus = detection.absDiffMm <= 0.5 ? 25 : 0;
-      const points = Math.round((100 + precisionBonus) * shift.speedMultiplier);
+      state.gameplay.streak += 1;
+      const accuracyReward =
+        detection.absDiffMm <= 0.5
+          ? 50
+          : detection.absDiffMm <= detection.toleranceMm * 0.5
+            ? 25
+            : 0;
+      const streakBonus = Math.min(40, (state.gameplay.streak - 1) * 10);
+      const points = Math.round(
+        (100 + accuracyReward + streakBonus) * shift.speedMultiplier
+      );
 
       state.gameplay.correctCount += 1;
       state.gameplay.acceptedCount += 1;
@@ -1319,14 +1369,18 @@
 
       state.parts.feedback = {
         status: "PASS",
-        headline: "PASS \u2022 ACCEPTED",
+        headline:
+          accuracyReward >= 50
+            ? "PASS \u2022 PRECISION!"
+            : "PASS \u2022 ACCEPTED",
         detail: `DIFF ${signedDiff} mm \u2022 +${points} PTS`,
         color: "#6ee08e",
         timer: 1.65,
       };
       playWorkshopSound("start");
     } else {
-      const penalty = 35;
+      const penalty = 40;
+      state.gameplay.streak = 0;
       state.gameplay.rejectedCount += 1;
       state.gameplay.score = Math.max(0, state.gameplay.score - penalty);
       state.diverter.route = "lower";
@@ -2026,6 +2080,14 @@
     drawWoodBeam(ctx, 386, 418, 18, 170, true);
     drawWoodBeam(ctx, 166, 512, 224, 14, false);
 
+    const supplyExhausted =
+      state.gameplay.partsProcessed >= state.gameplay.totalSupply;
+    const beltLabel = supplyExhausted
+      ? "SUPPLY COMPLETE"
+      : state.parts.incomingBeltStopped
+        ? "BELT HALTED"
+        : "INCOMING FEED";
+
     // Incoming Conveyor Belt (x = 100..458, y = 374, h = 48)
     drawConveyorBelt(ctx, {
       x: 100,
@@ -2035,7 +2097,7 @@
       rollerCount: 5,
       direction: 1,
       beltOffset: state.incomingBeltOffset,
-      label: state.parts.incomingBeltStopped ? "BELT HALTED" : "INCOMING FEED",
+      label: beltLabel,
       labelX: 256,
     });
 
@@ -2128,7 +2190,23 @@
     ctx.fillStyle = PALETTE.brassBright;
     ctx.fill();
 
-    drawLabelPlaque(ctx, gx + 10, gy + 48, gw - 20, 20, "ENTRY GATE", 10);
+    const hopperReserve = Math.max(
+      0,
+      state.gameplay.totalSupply - state.gameplay.partsSpawned
+    );
+    const supplyTag =
+      hopperReserve > 0 ? `SUPPLY: ${hopperReserve}` : "HOPPER EMPTY";
+    drawLabelPlaque(
+      ctx,
+      gx + 10,
+      gy + 48,
+      gw - 20,
+      20,
+      supplyTag,
+      9.5,
+      null,
+      hopperReserve > 0 ? PALETTE.brassBright : "#ff8e72"
+    );
 
     drawRivet(ctx, gx + 10, gy + 26, 3);
     drawRivet(ctx, gx + gw - 10, gy + 26, 3);
@@ -2373,9 +2451,15 @@
 
     // Target tolerance badge, live difference & millimeter measurement display
     const measuringPart = getMeasuringPart();
+    const shift = LEVEL_SHIFTS[state.selectedLevel] || LEVEL_SHIFTS[1];
+    const supplyComplete =
+      !measuringPart &&
+      state.gameplay.partsProcessed >= state.gameplay.totalSupply;
     const targetBadgeText = measuringPart
       ? `${measuringPart.name.toUpperCase()} \u2022 ${targetMm.toFixed(1)} mm (\u00b1${tolMm.toFixed(1)})`
-      : `AWAITING PART (\u00b1${tolMm.toFixed(1)} mm)`;
+      : supplyComplete
+        ? `SUPPLY COMPLETE \u2022 TARGET ${state.gameplay.acceptedCount}/${shift.targetQuota}`
+        : `AWAITING PART (\u00b1${tolMm.toFixed(1)} mm)`;
 
     drawLabelPlaque(ctx, 472, 434, 218, 22, targetBadgeText, 9);
 

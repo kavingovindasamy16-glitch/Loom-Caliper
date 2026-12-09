@@ -201,6 +201,26 @@ body {
   color: #ff8e72;
 }
 
+.hud-supply {
+  color: var(--brass-highlight);
+}
+
+.hud-supply.is-low {
+  color: #ffba5a;
+}
+
+.hud-supply.is-empty {
+  color: var(--muted-amber);
+}
+
+.hud-progress-head .hud-value.is-met {
+  color: #70e292;
+}
+
+.hud-progress-fill.is-met {
+  background: linear-gradient(90deg, #2d9154, #70e292);
+}
+
 .hud-stat-progress {
   min-width: clamp(86px, 10vw, 130px);
   align-items: stretch;

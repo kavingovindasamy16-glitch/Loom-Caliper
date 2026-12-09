@@ -8,7 +8,7 @@
 Loom Caliper/
   index.html    # Main HTML5 page with 1200x700 Canvas, Main Menu, HUD & Pause dialog
   style.css     # Responsive weaving-loft theme, menu modals & HUD styling
-  game.js       # Modular Canvas renderer, caliper, incoming parts, detection & chutes
+  game.js       # Modular Canvas renderer, resource system, caliper, parts & chutes
   assets/       # Reserved for future sprites, textures, or audio
   README.md     # Project overview and local run instructions
 ```
@@ -23,7 +23,7 @@ Loom Caliper/
 - Animated tapestry workshop background with **Play**, **Level Selection** (3 shifts), **How to Play**, **Settings**, and **Sound ON/OFF** toggle.
 
 ### Phase 4 — Game HUD
-- Live **Level Number & Name**, **Score**, **Remaining Time** countdown, **Accuracy (%)**, **Parts Processed**, **Accepted / Rejected** totals, **Target Progress** bar, **Pause / Resume** (`P`), **Restart**, **Sound**, and **Menu** (`Escape`).
+- Live **Level Number & Name**, **Score**, **Remaining Time** countdown, **Accuracy (%)**, **Supply**, **Processed**, **Accepted / Rejected** counts, **Target Progress** bar, **Pause / Resume** (`P`), **Restart**, **Sound**, and **Menu** (`Escape`).
 
 ### Phase 5 — Shuttle-Weft Caliper Mechanics
 - Horizontal two-jaw caliper (`N1` fixed, `N2` adjustable) calibrated across `10–80 mm` (`2 px = 1 mm`) with smooth `←` / `→`, drag, rail-click, and scroll controls plus live green tolerance indication.
@@ -32,12 +32,14 @@ Loom Caliper/
 - Automatic generation of **Boat Shuttles**, **Weft Bobbins**, **Reed Combs**, **Brass Weights**, and **Jacquard Cards** (`16–72 mm`) entering from the left conveyor one at a time, halting the incoming conveyor at the caliper and resuming once processed.
 
 ### Phase 7 — Exact Measurement Detection
-- Compares actual incoming part width vs caliper measurement against configurable millimeter tolerance limits (`Settings → Measurement Tolerance` or shift defaults), displaying live millimeter difference (`DIFF ±X.X mm`), **PASS / FAIL** feedback, accuracy %, and score updates.
+- Compares actual incoming part width vs caliper measurement against configurable millimeter tolerance limits, displaying live millimeter difference (`DIFF ±X.X mm`), **PASS / FAIL** feedback, accuracy %, and score updates.
 
 ### Phase 8 — Two Output Chutes
-- **ACCEPTED Chute** (polished brass & mahogany guild chute + catch chest) receives all **PASS** parts via the Upper Output Conveyor.
-- **REJECTED Chute** (stepped cast-iron & copper salvage chute + iron-strapped crate) receives all **FAIL** parts via the Lower Output Conveyor.
-- Animates parts tilting and dropping into their respective chute mouths with arrival flash glow and live **Accepted** / **Rejected** counters on both the chutes and the HUD.
+- **ACCEPTED Chute** (brass & mahogany guild chute) and **REJECTED Chute** (cast-iron salvage chute) receive parts via PASS/FAIL routing with drop animations, glow indicators, and live chute counters.
+
+### Phase 9 — Resource Management System
+- **Limited Level Supply**: Shift I (`16` supply / `12` target), Shift II (`20` supply / `16` target), and Shift III (`24` supply / `20` target).
+- **Supply Enforcement & Rewards**: Tracks remaining supply (`#hudSupply` and left entry gate hopper), prevents spawning or processing beyond available supply, rewards high-precision and streak measurements, penalizes failed measurements, and updates accuracy and target progress live.
 
 ## How to Run Locally
 
