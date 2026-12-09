@@ -1,49 +1,80 @@
 /**
  * ============================================================================
- * Loom Caliper - Phase 1: Workshop Scene & Core Loop
+ * Loom Caliper - Phase 2: Complete Tapestry Weaving Workshop Environment
  * ============================================================================
- * A 2D resource management game set inside a traditional tapestry weaving
- * workshop. Phase 1 establishes the 1200x700 Canvas, requestAnimationFrame
- * game loop, workshop backdrop, two conveyor belts, two right-side output
- * chutes, and the central two-node caliper.
+ * Single-screen 1200x700 Canvas environment featuring:
+ *  - Wooden workshop walls, perspective planked floor, warm industrial lighting,
+ *    decorative tapestry banners, textile threads, and mechanical drive systems
+ *  - Left Side: Incoming parts entry hopper, incoming conveyor & animated rollers
+ *  - Center: Large interactive two-node shuttle-weft caliper, measurement stage,
+ *    machined metal jaws, and graduated brass/ivory measurement scale
+ *  - Right Side: Sorting diverter, upper & lower output conveyors, and left &
+ *    right output chutes with woven catch baskets
  */
 
 (function () {
   "use strict";
 
   // --------------------------------------------------------------------------
-  // Constants & Configuration
+  // Constants & Workshop Palette
   // --------------------------------------------------------------------------
   const CANVAS_WIDTH = 1200;
   const CANVAS_HEIGHT = 700;
 
-  const BELT_SPEED = 48; // Pixels per second for conveyor tread animation
-  const DUST_MOTE_COUNT = 34;
+  const BELT_SPEED = 56; // Pixels per second for conveyor tread motion
+  const DUST_MOTE_COUNT = 42;
 
-  // Color palette tuned for warm oak, aged brass, wrought iron, and textiles
+  // Caliper mechanical limits along the vertical scale rail
+  const CALIPER_CFG = {
+    centerX: 572,
+    centerY: 398,
+    railTop: 272,
+    railBottom: 524,
+    minHalfGap: 20,
+    maxHalfGap: 104,
+    nodeX: 650,
+    nodeRadius: 17,
+  };
+
+  // Diverter junction bounding area for click interaction
+  const DIVERTER_CFG = {
+    x: 726,
+    y: 398,
+    hitRadius: 42,
+  };
+
   const PALETTE = {
-    wallTop: "#241811",
-    wallBottom: "#17100b",
-    beamDark: "#2d1b10",
-    beamMid: "#4a2e1b",
-    beamLight: "#694329",
-    ironDark: "#222428",
-    ironMid: "#393e46",
-    ironLight: "#5a626e",
-    brassDark: "#8f6520",
-    brassMid: "#c99435",
-    brassBright: "#f1ce74",
-    copperMid: "#b5653b",
-    copperBright: "#df8b5c",
+    wallUpper: "#2a1b12",
+    wallLower: "#1b110b",
+    wainscotDark: "#2f1c11",
+    wainscotLight: "#492c1b",
+    beamDark: "#24140b",
+    beamMid: "#482b18",
+    beamLight: "#6b4328",
+    floorDark: "#1a0f08",
+    floorMid: "#341f12",
+    floorLight: "#4d2f1c",
+    ironDark: "#1c1f24",
+    ironMid: "#333841",
+    ironLight: "#58616e",
+    steelBright: "#b4becb",
+    steelMid: "#6c7684",
+    brassDark: "#7e5718",
+    brassMid: "#c79132",
+    brassBright: "#f3cf72",
+    copperDark: "#6f381e",
+    copperMid: "#b26137",
+    copperBright: "#df8a5a",
     parchment: "#f3e3c3",
-    crimson: "#9e312e",
-    indigo: "#2f4b6e",
-    sage: "#56704b",
-    ochre: "#c98b2c",
+    ivory: "#e8d8b5",
+    crimson: "#972d2b",
+    indigo: "#2b4668",
+    sage: "#4d6b45",
+    ochre: "#c9892a",
   };
 
   // --------------------------------------------------------------------------
-  // Game State (Phase 1 Visual Scene State)
+  // Scene & Interaction State
   // --------------------------------------------------------------------------
   const state = {
     canvas: null,
@@ -51,21 +82,31 @@
     lastTimestamp: 0,
     elapsedTime: 0,
     beltOffset: 0,
+    gearAngle: 0,
     dustMotes: [],
+
+    // Interactive caliper node offsets relative to centerY
     caliper: {
-      x: 600,
-      y: 392,
-      baseGap: 78, // Distance between the two measurement nodes
-      currentGap: 78,
+      topOffset: -52,
+      bottomOffset: 52,
+      draggingNode: null, // "top" | "bottom" | null
+      hoveredNode: null, // "top" | "bottom" | null
+    },
+
+    // Interactive diverter route ("upper" -> Right Chute, "lower" -> Left Chute)
+    diverter: {
+      route: "upper",
+      angle: -0.46,
+      hovered: false,
     },
   };
 
   // --------------------------------------------------------------------------
-  // Initialization & Game Loop
+  // Initialization & Input Handlers
   // --------------------------------------------------------------------------
 
   /**
-   * Initializes canvas context, procedural ambient particles, and starts loop.
+   * Initializes Canvas context, ambient particles, input listeners, and loop.
    */
   function init() {
     const canvas = document.getElementById("gameCanvas");
@@ -78,7 +119,6 @@
       throw new Error("2D rendering context is unavailable.");
     }
 
-    // Enforce exact internal game resolution of 1200 x 700
     canvas.width = CANVAS_WIDTH;
     canvas.height = CANVAS_HEIGHT;
 
@@ -86,24 +126,181 @@
     state.ctx = ctx;
     state.dustMotes = createDustMotes(DUST_MOTE_COUNT);
 
+    bindInputEvents(canvas);
     window.requestAnimationFrame(gameLoop);
   }
 
   /**
-   * Creates ambient floating lint/dust particles illuminated by workshop lamps.
-   * @param {number} count
-   * @returns {Array<Object>}
+   * Binds pointer, wheel, and keyboard controls so the caliper & diverter are
+   * immediately responsive at this stage.
+   * @param {HTMLCanvasElement} canvas
    */
+  function bindInputEvents(canvas) {
+    canvas.addEventListener("pointerdown", handlePointerDown);
+    window.addEventListener("pointermove", handlePointerMove);
+    window.addEventListener("pointerup", handlePointerUp);
+    canvas.addEventListener("wheel", handleWheel, { passive: false });
+    window.addEventListener("keydown", handleKeyDown);
+  }
+
+  /**
+   * Maps client pointer coordinates into 1200x700 Canvas space.
+   * @param {PointerEvent|WheelEvent} event
+   * @returns {{x: number, y: number}}
+   */
+  function getCanvasCoords(event) {
+    const rect = state.canvas.getBoundingClientRect();
+    return {
+      x: ((event.clientX - rect.left) / rect.width) * CANVAS_WIDTH,
+      y: ((event.clientY - rect.top) / rect.height) * CANVAS_HEIGHT,
+    };
+  }
+
+  function handlePointerDown(event) {
+    state.canvas.focus();
+    const pt = getCanvasCoords(event);
+
+    const hitNode = detectCaliperNodeHit(pt.x, pt.y);
+    if (hitNode) {
+      state.caliper.draggingNode = hitNode;
+      state.canvas.setPointerCapture(event.pointerId);
+      return;
+    }
+
+    if (isDiverterHit(pt.x, pt.y)) {
+      toggleDiverterRoute();
+    }
+  }
+
+  function handlePointerMove(event) {
+    const pt = getCanvasCoords(event);
+
+    if (state.caliper.draggingNode) {
+      updateDraggedNode(pt.y);
+      state.canvas.style.cursor = "grabbing";
+      return;
+    }
+
+    state.caliper.hoveredNode = detectCaliperNodeHit(pt.x, pt.y);
+    state.diverter.hovered = isDiverterHit(pt.x, pt.y);
+
+    if (state.caliper.hoveredNode) {
+      state.canvas.style.cursor = "grab";
+    } else if (state.diverter.hovered) {
+      state.canvas.style.cursor = "pointer";
+    } else {
+      state.canvas.style.cursor = "default";
+    }
+  }
+
+  function handlePointerUp(event) {
+    if (state.caliper.draggingNode) {
+      state.caliper.draggingNode = null;
+      if (state.canvas.hasPointerCapture(event.pointerId)) {
+        state.canvas.releasePointerCapture(event.pointerId);
+      }
+      state.canvas.style.cursor = state.caliper.hoveredNode ? "grab" : "default";
+    }
+  }
+
+  function handleWheel(event) {
+    event.preventDefault();
+    const step = event.deltaY < 0 ? 5 : -5;
+    adjustApertureSymmetrically(step);
+  }
+
+  function handleKeyDown(event) {
+    if (event.key === "ArrowUp" || event.key === "w" || event.key === "W") {
+      event.preventDefault();
+      adjustApertureSymmetrically(6);
+    } else if (event.key === "ArrowDown" || event.key === "s" || event.key === "S") {
+      event.preventDefault();
+      adjustApertureSymmetrically(-6);
+    } else if (
+      event.key === " " ||
+      event.key === "ArrowLeft" ||
+      event.key === "ArrowRight"
+    ) {
+      event.preventDefault();
+      toggleDiverterRoute();
+    }
+  }
+
+  function detectCaliperNodeHit(px, py) {
+    const topY = CALIPER_CFG.centerY + state.caliper.topOffset;
+    const botY = CALIPER_CFG.centerY + state.caliper.bottomOffset;
+    const r = CALIPER_CFG.nodeRadius + 7;
+
+    if (Math.hypot(px - CALIPER_CFG.nodeX, py - topY) <= r) {
+      return "top";
+    }
+    if (Math.hypot(px - CALIPER_CFG.nodeX, py - botY) <= r) {
+      return "bottom";
+    }
+    return null;
+  }
+
+  function isDiverterHit(px, py) {
+    return (
+      Math.hypot(px - DIVERTER_CFG.x, py - DIVERTER_CFG.y) <=
+      DIVERTER_CFG.hitRadius
+    );
+  }
+
+  function toggleDiverterRoute() {
+    state.diverter.route =
+      state.diverter.route === "upper" ? "lower" : "upper";
+  }
+
+  function updateDraggedNode(pointerY) {
+    const minOffset = CALIPER_CFG.railTop - CALIPER_CFG.centerY;
+    const maxOffset = CALIPER_CFG.railBottom - CALIPER_CFG.centerY;
+    const relY = pointerY - CALIPER_CFG.centerY;
+
+    if (state.caliper.draggingNode === "top") {
+      const upperLimit = state.caliper.bottomOffset - CALIPER_CFG.minHalfGap * 2;
+      state.caliper.topOffset = clamp(relY, minOffset, Math.min(-14, upperLimit));
+    } else if (state.caliper.draggingNode === "bottom") {
+      const lowerLimit = state.caliper.topOffset + CALIPER_CFG.minHalfGap * 2;
+      state.caliper.bottomOffset = clamp(relY, Math.max(14, lowerLimit), maxOffset);
+    }
+  }
+
+  function adjustApertureSymmetrically(delta) {
+    const minOffset = CALIPER_CFG.railTop - CALIPER_CFG.centerY;
+    const maxOffset = CALIPER_CFG.railBottom - CALIPER_CFG.centerY;
+
+    const nextTop = clamp(
+      state.caliper.topOffset - delta,
+      minOffset,
+      -CALIPER_CFG.minHalfGap
+    );
+    const nextBottom = clamp(
+      state.caliper.bottomOffset + delta,
+      CALIPER_CFG.minHalfGap,
+      maxOffset
+    );
+
+    if (nextBottom - nextTop >= CALIPER_CFG.minHalfGap * 2) {
+      state.caliper.topOffset = nextTop;
+      state.caliper.bottomOffset = nextBottom;
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // Ambient Particles & Core Game Loop
+  // --------------------------------------------------------------------------
+
   function createDustMotes(count) {
     const motes = [];
     for (let i = 0; i < count; i++) {
       motes.push({
         x: Math.random() * CANVAS_WIDTH,
-        y: 65 + Math.random() * (CANVAS_HEIGHT - 160),
-        radius: 1 + Math.random() * 2,
-        speedX: 4 + Math.random() * 10,
-        speedY: -3 + Math.random() * 6,
-        alpha: 0.14 + Math.random() * 0.3,
+        y: 65 + Math.random() * (CANVAS_HEIGHT - 150),
+        radius: 1 + Math.random() * 2.1,
+        speedX: 4 + Math.random() * 11,
+        speedY: -2.5 + Math.random() * 5,
+        alpha: 0.12 + Math.random() * 0.28,
         phase: Math.random() * Math.PI * 2,
       });
     }
@@ -111,7 +308,7 @@
   }
 
   /**
-   * Main requestAnimationFrame loop with clamped delta time.
+   * Main requestAnimationFrame loop.
    * @param {number} timestamp
    */
   function gameLoop(timestamp) {
@@ -119,7 +316,6 @@
       state.lastTimestamp = timestamp;
     }
 
-    // Clamp dt to avoid large jumps when switching browser tabs
     const dt = Math.min((timestamp - state.lastTimestamp) / 1000, 0.05);
     state.lastTimestamp = timestamp;
 
@@ -130,281 +326,547 @@
   }
 
   /**
-   * Updates animated visual elements (belts, caliper idle pulse, dust motes).
+   * Updates environmental motion (belts, gears, diverter easing, dust motes).
    * @param {number} dt - Delta time in seconds
    */
   function update(dt) {
     state.elapsedTime += dt;
+    state.beltOffset = (state.beltOffset + BELT_SPEED * dt) % 32;
+    state.gearAngle = (state.gearAngle + dt * 0.85) % (Math.PI * 2);
 
-    // Advance conveyor belt tread offset
-    state.beltOffset = (state.beltOffset + BELT_SPEED * dt) % 36;
+    // Smooth mechanical easing for the sorting diverter blade
+    const targetAngle = state.diverter.route === "upper" ? -0.46 : 0.44;
+    state.diverter.angle += (targetAngle - state.diverter.angle) * Math.min(1, dt * 12);
 
-    // Gentle mechanical breathing on the two-node caliper (preview of motion)
-    state.caliper.currentGap =
-      state.caliper.baseGap + Math.sin(state.elapsedTime * 1.4) * 5;
-
-    // Drift dust motes gently through the warm lamp beams
+    // Drift dust motes across warm workshop beams
     for (const mote of state.dustMotes) {
       mote.x += mote.speedX * dt;
-      mote.y += (mote.speedY + Math.sin(state.elapsedTime + mote.phase) * 3) * dt;
+      mote.y += (mote.speedY + Math.sin(state.elapsedTime * 1.2 + mote.phase) * 3) * dt;
 
       if (mote.x > CANVAS_WIDTH + 10) {
         mote.x = -10;
       }
-      if (mote.y < 60) {
+      if (mote.y < 55) {
         mote.y = CANVAS_HEIGHT - 110;
       } else if (mote.y > CANVAS_HEIGHT - 105) {
-        mote.y = 65;
+        mote.y = 60;
       }
     }
   }
 
   // --------------------------------------------------------------------------
-  // Scene Rendering Pipeline
+  // Master Rendering Pipeline
   // --------------------------------------------------------------------------
 
   /**
-   * Master render function drawing all workshop layers from back to front.
+   * Draws all workshop layers in strict back-to-front depth order.
    * @param {CanvasRenderingContext2D} ctx
    */
   function render(ctx) {
     ctx.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
 
-    drawWorkshopBackground(ctx);
-    drawTapestryLoom(ctx);
-    drawYarnRack(ctx);
-    drawWorkshopBench(ctx);
-    drawConveyorBelts(ctx);
-    drawOutputChutes(ctx);
-    drawCaliper(ctx);
-    drawHangingLampsAndLighting(ctx);
-    drawDustMotes(ctx);
-    drawTitlePlaque(ctx);
+    drawWorkshopWallsAndFloor(ctx);
+    drawArchedWindowAndSunbeam(ctx);
+    drawDecorativeTapestries(ctx);
+    drawBackgroundTextileMachinery(ctx);
+    drawMetalStructuresAndPipes(ctx);
+
+    drawGroundShadows(ctx);
+
+    drawIncomingEntryAndConveyor(ctx);
+    drawMeasurementStage(ctx);
+    drawRightOutputSystem(ctx);
+    drawShuttleWeftCaliper(ctx);
+
+    drawWarmLightingAndAtmosphere(ctx);
+    drawWorkshopTitlePlaque(ctx);
   }
 
   // --------------------------------------------------------------------------
-  // 1. Workshop Background & Timber Architecture
+  // 1. Wooden Workshop Walls & Perspective Wooden Floor
+  // --------------------------------------------------------------------------
+
+  function drawWorkshopWallsAndFloor(ctx) {
+    const floorY = 556;
+
+    // Upper wooden planked & timbered wall
+    const wallGrad = ctx.createLinearGradient(0, 0, 0, floorY);
+    wallGrad.addColorStop(0, PALETTE.wallUpper);
+    wallGrad.addColorStop(0.6, "#21140d");
+    wallGrad.addColorStop(1, PALETTE.wallLower);
+    ctx.fillStyle = wallGrad;
+    ctx.fillRect(0, 0, CANVAS_WIDTH, floorY);
+
+    // Horizontal timber wall planking with subtle alternating grain tones
+    const plankHeight = 36;
+    for (let py = 52; py < 376; py += plankHeight) {
+      const shade = ((py / plankHeight) | 0) % 2 === 0 ? 0.04 : 0.015;
+      ctx.fillStyle = `rgba(255, 206, 150, ${shade})`;
+      ctx.fillRect(0, py, CANVAS_WIDTH, plankHeight - 2);
+
+      ctx.strokeStyle = "rgba(10, 5, 2, 0.48)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(0, py);
+      ctx.lineTo(CANVAS_WIDTH, py);
+      ctx.stroke();
+    }
+
+    // Vertical oak wainscoting lower wall (y = 376..556)
+    const wainscotY = 376;
+    const wainscotH = floorY - wainscotY;
+    const wGrad = ctx.createLinearGradient(0, wainscotY, 0, floorY);
+    wGrad.addColorStop(0, PALETTE.wainscotLight);
+    wGrad.addColorStop(0.35, PALETTE.wainscotDark);
+    wGrad.addColorStop(1, "#1c1009");
+    ctx.fillStyle = wGrad;
+    ctx.fillRect(0, wainscotY, CANVAS_WIDTH, wainscotH);
+
+    // Tongue-and-groove vertical wall boards
+    for (let wx = 0; wx < CANVAS_WIDTH; wx += 28) {
+      ctx.strokeStyle = "rgba(12, 6, 3, 0.55)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(wx, wainscotY);
+      ctx.lineTo(wx, floorY);
+      ctx.stroke();
+
+      ctx.strokeStyle = "rgba(255, 210, 155, 0.04)";
+      ctx.beginPath();
+      ctx.moveTo(wx + 2, wainscotY);
+      ctx.lineTo(wx + 2, floorY);
+      ctx.stroke();
+    }
+
+    // Carved dado rail separating upper & lower wooden walls
+    drawWoodBeam(ctx, 0, wainscotY - 12, CANVAS_WIDTH, 14, false);
+
+    // Perspective wooden floorboards (y = 556..700)
+    drawWoodenFloor(ctx, floorY);
+
+    // Heavy structural oak columns & ceiling beam
+    drawWoodBeam(ctx, 0, 0, 30, CANVAS_HEIGHT, true);
+    drawWoodBeam(ctx, 1170, 0, 30, CANVAS_HEIGHT, true);
+    drawWoodBeam(ctx, 242, 46, 22, floorY - 46, true);
+    drawWoodBeam(ctx, 944, 46, 22, floorY - 46, true);
+    drawWoodBeam(ctx, 0, 0, CANVAS_WIDTH, 48, false);
+
+    // Angled knee-braces with forged iron gussets
+    drawTimberBrace(ctx, 30, 124, 108, 48);
+    drawTimberBrace(ctx, 242, 114, 180, 48);
+    drawTimberBrace(ctx, 264, 114, 326, 48);
+    drawTimberBrace(ctx, 944, 114, 882, 48);
+    drawTimberBrace(ctx, 966, 114, 1028, 48);
+    drawTimberBrace(ctx, 1170, 124, 1092, 48);
+  }
+
+  /**
+   * Draws perspective oak floorboards with wood grain seams and brass nail studs.
+   */
+  function drawWoodenFloor(ctx, floorY) {
+    const floorH = CANVAS_HEIGHT - floorY;
+    const floorGrad = ctx.createLinearGradient(0, floorY, 0, CANVAS_HEIGHT);
+    floorGrad.addColorStop(0, PALETTE.floorDark);
+    floorGrad.addColorStop(0.28, PALETTE.floorMid);
+    floorGrad.addColorStop(1, PALETTE.floorLight);
+    ctx.fillStyle = floorGrad;
+    ctx.fillRect(0, floorY, CANVAS_WIDTH, floorH);
+
+    // Baseboard trim along wall-floor seam
+    ctx.fillStyle = "#160c06";
+    ctx.fillRect(0, floorY, CANVAS_WIDTH, 6);
+
+    // Perspective floor planks radiating from center vanishing focal point
+    const vanishX = CANVAS_WIDTH / 2;
+    const plankCount = 16;
+    for (let i = 0; i <= plankCount; i++) {
+      const topX = (i / plankCount) * CANVAS_WIDTH;
+      const botX = vanishX + (topX - vanishX) * 1.32;
+
+      ctx.strokeStyle = "rgba(12, 6, 2, 0.65)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(topX, floorY + 4);
+      ctx.lineTo(botX, CANVAS_HEIGHT);
+      ctx.stroke();
+
+      ctx.strokeStyle = "rgba(255, 206, 145, 0.06)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(topX + 2, floorY + 4);
+      ctx.lineTo(botX + 2, CANVAS_HEIGHT);
+      ctx.stroke();
+    }
+
+    // Horizontal board butt-joints and subtle grain waves
+    const jointRows = [586, 622, 662];
+    for (const jy of jointRows) {
+      ctx.strokeStyle = "rgba(12, 6, 2, 0.45)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(0, jy);
+      ctx.lineTo(CANVAS_WIDTH, jy);
+      ctx.stroke();
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // 2. Arched Workshop Window & Decorative Tapestry Wall Hangings
   // --------------------------------------------------------------------------
 
   /**
-   * Draws plaster/stone workshop walls, timber framing, and wood floor planking.
-   * @param {CanvasRenderingContext2D} ctx
+   * Draws an arched mullioned workshop window on the upper-left wooden wall
+   * casting a warm diagonal shaft of daylight across the looms.
    */
-  function drawWorkshopBackground(ctx) {
-    // Warm plaster wall gradient
-    const wallGrad = ctx.createLinearGradient(0, 0, 0, CANVAS_HEIGHT);
-    wallGrad.addColorStop(0, PALETTE.wallTop);
-    wallGrad.addColorStop(0.75, "#1e140e");
-    wallGrad.addColorStop(1, PALETTE.wallBottom);
-    ctx.fillStyle = wallGrad;
-    ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+  function drawArchedWindowAndSunbeam(ctx) {
+    const winX = 68;
+    const winY = 80;
+    const winW = 142;
+    const winH = 160;
+    const archR = winW / 2;
 
-    // Subtle stone/brick masonry texture along the back wall
     ctx.save();
-    ctx.strokeStyle = "rgba(255, 220, 175, 0.035)";
-    ctx.lineWidth = 1;
-    const rowH = 38;
-    const colW = 84;
-    for (let row = 1; row < 15; row++) {
-      const y = row * rowH;
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(CANVAS_WIDTH, y);
-      ctx.stroke();
 
-      const stagger = row % 2 === 0 ? 0 : colW / 2;
-      for (let x = stagger; x < CANVAS_WIDTH; x += colW) {
-        ctx.beginPath();
-        ctx.moveTo(x, y);
-        ctx.lineTo(x, y + rowH);
-        ctx.stroke();
-      }
+    // Soft outer window frame shadow
+    ctx.fillStyle = "rgba(0, 0, 0, 0.4)";
+    traceArchPath(ctx, winX + 4, winY + 5, winW, winH, archR);
+    ctx.fill();
+
+    // Warm sunlit golden glass gradient
+    traceArchPath(ctx, winX, winY, winW, winH, archR);
+    const glassGrad = ctx.createLinearGradient(winX, winY, winX, winY + winH);
+    glassGrad.addColorStop(0, "#f5cc7d");
+    glassGrad.addColorStop(0.55, "#d89747");
+    glassGrad.addColorStop(1, "#9a5d29");
+    ctx.fillStyle = glassGrad;
+    ctx.fill();
+
+    // Clip to window pane for leaded mullions
+    ctx.save();
+    traceArchPath(ctx, winX, winY, winW, winH, archR);
+    ctx.clip();
+
+    ctx.strokeStyle = PALETTE.beamDark;
+    ctx.lineWidth = 5;
+    for (let mx = winX + 35; mx < winX + winW; mx += 36) {
+      ctx.beginPath();
+      ctx.moveTo(mx, winY);
+      ctx.lineTo(mx, winY + winH);
+      ctx.stroke();
+    }
+    for (let my = winY + 56; my < winY + winH; my += 46) {
+      ctx.beginPath();
+      ctx.moveTo(winX, my);
+      ctx.lineTo(winX + winW, my);
+      ctx.stroke();
     }
     ctx.restore();
 
-    // Tall vertical oak timber posts on far left, mid-left, and right
-    drawWoodBeam(ctx, 0, 0, 34, CANVAS_HEIGHT, true);
-    drawWoodBeam(ctx, 1166, 0, 34, CANVAS_HEIGHT, true);
-    drawWoodBeam(ctx, 210, 44, 24, 540, true);
-    drawWoodBeam(ctx, 845, 44, 24, 540, true);
-
-    // Top ceiling timber header
-    drawWoodBeam(ctx, 0, 0, CANVAS_WIDTH, 46, false);
-
-    // Diagonal timber braces under the ceiling beam
-    drawTimberBrace(ctx, 34, 120, 110, 46);
-    drawTimberBrace(ctx, 1166, 120, 1090, 46);
-    drawTimberBrace(ctx, 234, 115, 295, 46);
-    drawTimberBrace(ctx, 845, 115, 785, 46);
-  }
-
-  /**
-   * Draws a wooden beam with directional grain lines and subtle edge highlights.
-   */
-  function drawWoodBeam(ctx, x, y, w, h, vertical) {
-    const grad = vertical
-      ? ctx.createLinearGradient(x, y, x + w, y)
-      : ctx.createLinearGradient(x, y, x, y + h);
-
-    grad.addColorStop(0, PALETTE.beamDark);
-    grad.addColorStop(0.35, PALETTE.beamMid);
-    grad.addColorStop(0.65, PALETTE.beamLight);
-    grad.addColorStop(1, PALETTE.beamDark);
-
-    ctx.fillStyle = grad;
-    ctx.fillRect(x, y, w, h);
-
-    ctx.strokeStyle = "rgba(0, 0, 0, 0.45)";
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(x, y, w, h);
-
-    // Subtle wood grain streaks
-    ctx.strokeStyle = "rgba(24, 12, 5, 0.25)";
-    ctx.lineWidth = 1;
-    if (vertical) {
-      for (let gx = x + 6; gx < x + w - 4; gx += 7) {
-        ctx.beginPath();
-        ctx.moveTo(gx, y + 4);
-        ctx.lineTo(gx, y + h - 4);
-        ctx.stroke();
-      }
-    } else {
-      for (let gy = y + 8; gy < y + h - 6; gy += 9) {
-        ctx.beginPath();
-        ctx.moveTo(x + 4, gy);
-        ctx.lineTo(x + w - 4, gy);
-        ctx.stroke();
-      }
-    }
-  }
-
-  /**
-   * Draws an angled timber knee-brace with iron corner bolts.
-   */
-  function drawTimberBrace(ctx, x1, y1, x2, y2) {
-    ctx.save();
+    // Heavy timber arch casing and window sill
+    traceArchPath(ctx, winX, winY, winW, winH, archR);
     ctx.strokeStyle = PALETTE.beamMid;
-    ctx.lineWidth = 18;
-    ctx.lineCap = "butt";
-    ctx.beginPath();
-    ctx.moveTo(x1, y1);
-    ctx.lineTo(x2, y2);
+    ctx.lineWidth = 8;
     ctx.stroke();
-
-    ctx.strokeStyle = "rgba(0, 0, 0, 0.4)";
+    ctx.strokeStyle = PALETTE.beamDark;
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    drawRivet(ctx, (x1 + x2) / 2, (y1 + y2) / 2, 3.5);
+    drawWoodBeam(ctx, winX - 10, winY + winH - 4, winW + 20, 14, false);
+
+    // Small glass dye bottles resting on the wooden window sill
+    drawDyeBottle(ctx, winX + 24, winY + winH - 22, PALETTE.crimson);
+    drawDyeBottle(ctx, winX + 46, winY + winH - 20, PALETTE.indigo);
+    drawDyeBottle(ctx, winX + 114, winY + winH - 21, PALETTE.sage);
+
+    // Diagonal warm sunbeam shaft entering the workshop
+    const beamGrad = ctx.createLinearGradient(winX, winY, winX + 340, winY + 340);
+    beamGrad.addColorStop(0, "rgba(255, 214, 130, 0.16)");
+    beamGrad.addColorStop(0.65, "rgba(255, 198, 105, 0.05)");
+    beamGrad.addColorStop(1, "rgba(255, 198, 105, 0)");
+
+    ctx.fillStyle = beamGrad;
+    ctx.beginPath();
+    ctx.moveTo(winX + 12, winY + 42);
+    ctx.lineTo(winX + winW - 8, winY + 50);
+    ctx.lineTo(winX + 450, 490);
+    ctx.lineTo(winX + 185, 515);
+    ctx.closePath();
+    ctx.fill();
+
     ctx.restore();
   }
 
-  // --------------------------------------------------------------------------
-  // 2. Traditional Tapestry Loom & Yarn Spool Rack
-  // --------------------------------------------------------------------------
+  function drawDyeBottle(ctx, x, y, liquidColor) {
+    ctx.fillStyle = liquidColor;
+    ctx.beginPath();
+    ctx.arc(x, y + 10, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillRect(x - 3, y, 6, 8);
+    ctx.fillStyle = "rgba(255, 255, 255, 0.3)";
+    ctx.fillRect(x - 2, y + 2, 2, 9);
+  }
 
   /**
-   * Draws a large wooden upright tapestry loom with warp threads and woven cloth.
-   * @param {CanvasRenderingContext2D} ctx
+   * Draws an ornate hanging woven tapestry on the upper-right wall with
+   * geometric heraldic patterns, shaded fabric folds, and bottom tassels.
    */
-  function drawTapestryLoom(ctx) {
-    const loomX = 335;
-    const loomY = 62;
-    const loomW = 365;
-    const loomH = 166;
+  function drawDecorativeTapestries(ctx) {
+    const tapX = 988;
+    const tapY = 74;
+    const tapW = 152;
+    const tapH = 164;
 
     ctx.save();
 
-    // Back shadow behind loom frame
-    ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
-    ctx.fillRect(loomX + 8, loomY + 8, loomW, loomH);
+    // Wall drop shadow behind hanging tapestry
+    ctx.fillStyle = "rgba(0, 0, 0, 0.38)";
+    ctx.fillRect(tapX + 7, tapY + 12, tapW, tapH);
 
-    // Upright loom posts and top/bottom warp beams
-    drawWoodBeam(ctx, loomX, loomY, 20, loomH, true);
-    drawWoodBeam(ctx, loomX + loomW - 20, loomY, 20, loomH, true);
-    drawWoodBeam(ctx, loomX - 10, loomY + 10, loomW + 20, 18, false);
-    drawWoodBeam(ctx, loomX - 10, loomY + loomH - 28, loomW + 20, 18, false);
+    // Hanging cord and brass rod
+    ctx.strokeStyle = PALETTE.brassDark;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(tapX + 14, tapY + 6);
+    ctx.lineTo(tapX + tapW / 2, tapY - 12);
+    ctx.lineTo(tapX + tapW - 14, tapY + 6);
+    ctx.stroke();
 
-    // Brass tension gears on both loom ends
-    drawBrassGear(ctx, loomX + loomW + 10, loomY + 19, 14, 8);
-    drawBrassGear(ctx, loomX - 10, loomY + loomH - 19, 14, 8);
+    ctx.fillStyle = PALETTE.brassMid;
+    ctx.fillRect(tapX - 10, tapY + 4, tapW + 20, 7);
+    drawRivet(ctx, tapX - 10, tapY + 7.5, 5);
+    drawRivet(ctx, tapX + tapW + 10, tapY + 7.5, 5);
 
-    // Tightly stretched vertical warp threads
-    const innerX = loomX + 30;
-    const innerW = loomW - 60;
-    const topThreadY = loomY + 28;
-    const botThreadY = loomY + loomH - 28;
+    // Woven tapestry cloth with subtle wave along bottom edge
+    ctx.beginPath();
+    ctx.moveTo(tapX, tapY + 11);
+    ctx.lineTo(tapX + tapW, tapY + 11);
+    ctx.lineTo(tapX + tapW, tapY + tapH);
+    ctx.quadraticCurveTo(tapX + tapW * 0.75, tapY + tapH + 5, tapX + tapW * 0.5, tapY + tapH);
+    ctx.quadraticCurveTo(tapX + tapW * 0.25, tapY + tapH - 4, tapX, tapY + tapH);
+    ctx.closePath();
 
-    ctx.strokeStyle = "rgba(240, 223, 190, 0.35)";
-    ctx.lineWidth = 1;
-    for (let tx = innerX; tx <= innerX + innerW; tx += 7) {
+    const clothGrad = ctx.createLinearGradient(tapX, tapY, tapX + tapW, tapY);
+    clothGrad.addColorStop(0, "#243b57");
+    clothGrad.addColorStop(0.5, PALETTE.indigo);
+    clothGrad.addColorStop(1, "#1e324a");
+    ctx.fillStyle = clothGrad;
+    ctx.fill();
+
+    // Ornate golden tapestry border
+    ctx.strokeStyle = PALETTE.ochre;
+    ctx.lineWidth = 4;
+    ctx.strokeRect(tapX + 9, tapY + 19, tapW - 18, tapH - 28);
+
+    // Crimson center field & woven diamond medallions
+    ctx.fillStyle = PALETTE.crimson;
+    ctx.fillRect(tapX + 18, tapY + 28, tapW - 36, tapH - 46);
+
+    const cx = tapX + tapW / 2;
+    const cy = tapY + 86;
+    drawTapestryMedallion(ctx, cx, cy, 34, PALETTE.ochre, PALETTE.parchment);
+    drawTapestryMedallion(ctx, cx, cy - 36, 14, PALETTE.sage, PALETTE.ochre);
+    drawTapestryMedallion(ctx, cx, cy + 36, 14, PALETTE.sage, PALETTE.ochre);
+
+    // Subtle vertical fabric fold highlights
+    for (let fx = tapX + 20; fx < tapX + tapW - 10; fx += 34) {
+      ctx.fillStyle = "rgba(255, 235, 195, 0.05)";
+      ctx.fillRect(fx, tapY + 11, 10, tapH - 11);
+    }
+
+    // Bottom woven fringe tassels
+    ctx.strokeStyle = PALETTE.ochre;
+    ctx.lineWidth = 2;
+    for (let tx = tapX + 6; tx <= tapX + tapW - 6; tx += 8) {
       ctx.beginPath();
-      ctx.moveTo(tx, topThreadY);
-      ctx.lineTo(tx, botThreadY);
+      ctx.moveTo(tx, tapY + tapH);
+      ctx.lineTo(tx, tapY + tapH + 12);
       ctx.stroke();
     }
 
-    // Half-woven tapestry panel in traditional rich dye bands
-    const tapX = innerX + 8;
-    const tapW = innerW - 16;
-    const tapY = topThreadY + 40;
-    const tapH = botThreadY - tapY - 4;
+    ctx.restore();
+  }
+
+  function drawTapestryMedallion(ctx, cx, cy, r, outerColor, innerColor) {
+    ctx.fillStyle = outerColor;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - r);
+    ctx.lineTo(cx + r, cy);
+    ctx.lineTo(cx, cy + r);
+    ctx.lineTo(cx - r, cy);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = innerColor;
+    const ir = r * 0.48;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - ir);
+    ctx.lineTo(cx + ir, cy);
+    ctx.lineTo(cx, cy + ir);
+    ctx.lineTo(cx - ir, cy);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // --------------------------------------------------------------------------
+  // 3. Background Textile Machinery, Loom, Flywheel & Threads
+  // --------------------------------------------------------------------------
+
+  /**
+   * Draws the main upright tapestry loom, spinning flywheel & belt drive,
+   * meshed brass gear train, yarn creel rack, and taut background threads.
+   */
+  function drawBackgroundTextileMachinery(ctx) {
+    drawFlywheelAndBeltDrive(ctx);
+    drawUprightTapestryLoom(ctx);
+    drawMeshedGearTrain(ctx);
+    drawYarnCreelRack(ctx);
+    drawBackgroundThreads(ctx);
+  }
+
+  /**
+   * Draws a cast-iron flywheel and animated stitched leather drive belt.
+   */
+  function drawFlywheelAndBeltDrive(ctx) {
+    const bigX = 312;
+    const bigY = 202;
+    const smallX = 354;
+    const smallY = 114;
+
+    ctx.save();
+
+    // Animated leather belt loop connecting flywheel to upper loom pulley
+    ctx.strokeStyle = "#5c341d";
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.moveTo(bigX - 28, bigY - 4);
+    ctx.lineTo(smallX - 14, smallY - 4);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(bigX + 28, bigY + 4);
+    ctx.lineTo(smallX + 14, smallY + 4);
+    ctx.stroke();
+
+    // Moving belt stitch marks
+    ctx.strokeStyle = "rgba(243, 207, 114, 0.35)";
+    ctx.setLineDash([4, 10]);
+    ctx.lineDashOffset = -state.beltOffset;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(bigX - 28, bigY - 4);
+    ctx.lineTo(smallX - 14, smallY - 4);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Spoked cast-iron flywheel & upper brass pulley
+    drawSpokedWheel(ctx, bigX, bigY, 32, -state.gearAngle * 0.8, PALETTE.ironMid);
+    drawSpokedWheel(ctx, smallX, smallY, 16, -state.gearAngle * 1.6, PALETTE.brassMid);
+
+    ctx.restore();
+  }
+
+  /**
+   * Draws the traditional upright tapestry weaving loom in center-left background.
+   */
+  function drawUprightTapestryLoom(ctx) {
+    const lx = 376;
+    const ly = 64;
+    const lw = 356;
+    const lh = 170;
+
+    ctx.save();
+
+    // Wall shadow behind the loom
+    ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+    ctx.fillRect(lx + 8, ly + 8, lw, lh);
+
+    // Timber uprights and top/bottom warp beams
+    drawWoodBeam(ctx, lx, ly, 18, lh, true);
+    drawWoodBeam(ctx, lx + lw - 18, ly, 18, lh, true);
+    drawWoodBeam(ctx, lx - 12, ly + 10, lw + 24, 16, false);
+    drawWoodBeam(ctx, lx - 12, ly + lh - 24, lw + 24, 16, false);
+
+    // Decorative turned wooden finials on top of loom posts
+    drawRivet(ctx, lx + 9, ly, 8);
+    drawRivet(ctx, lx + lw - 9, ly, 8);
+
+    // Stretched vertical warp threads with subtle tension shimmer
+    const innerX = lx + 26;
+    const innerW = lw - 52;
+    const topY = ly + 26;
+    const botY = ly + lh - 24;
+
+    ctx.strokeStyle = "rgba(243, 227, 195, 0.34)";
+    ctx.lineWidth = 1;
+    for (let tx = innerX; tx <= innerX + innerW; tx += 6) {
+      const sway = Math.sin(state.elapsedTime * 1.8 + tx * 0.08) * 0.6;
+      ctx.beginPath();
+      ctx.moveTo(tx, topY);
+      ctx.lineTo(tx + sway, botY);
+      ctx.stroke();
+    }
+
+    // Half-woven tapestry panel on the loom
+    const tapX = innerX + 6;
+    const tapW = innerW - 12;
+    const tapY = topY + 42;
+    const tapH = botY - tapY - 3;
 
     ctx.fillStyle = PALETTE.indigo;
     ctx.fillRect(tapX, tapY, tapW, tapH);
-
-    // Horizontal decorative tapestry bands
     ctx.fillStyle = PALETTE.crimson;
-    ctx.fillRect(tapX, tapY + 8, tapW, 22);
-
+    ctx.fillRect(tapX, tapY + 8, tapW, 24);
     ctx.fillStyle = PALETTE.ochre;
-    ctx.fillRect(tapX, tapY + 34, tapW, 10);
-
+    ctx.fillRect(tapX, tapY + 36, tapW, 10);
     ctx.fillStyle = PALETTE.sage;
-    ctx.fillRect(tapX, tapY + 48, tapW, 14);
+    ctx.fillRect(tapX, tapY + 50, tapW, 20);
 
-    // Woven diamond motifs across the crimson band
+    // Woven geometric diamond row
     ctx.fillStyle = PALETTE.parchment;
-    for (let dx = tapX + 20; dx < tapX + tapW - 16; dx += 32) {
+    for (let dx = tapX + 20; dx < tapX + tapW - 16; dx += 30) {
       ctx.beginPath();
       ctx.moveTo(dx, tapY + 11);
-      ctx.lineTo(dx + 8, tapY + 19);
-      ctx.lineTo(dx, tapY + 27);
-      ctx.lineTo(dx - 8, tapY + 19);
+      ctx.lineTo(dx + 8, tapY + 20);
+      ctx.lineTo(dx, tapY + 29);
+      ctx.lineTo(dx - 8, tapY + 20);
       ctx.closePath();
       ctx.fill();
     }
 
-    // Heddle bar with wooden boat shuttle resting on top
-    drawWoodBeam(ctx, loomX + 18, topThreadY + 28, loomW - 36, 10, false);
-
-    // Boat shuttle (gently rocks in idle motion)
-    const shuttleOffset = Math.sin(state.elapsedTime * 0.9) * 18;
-    const shX = loomX + loomW / 2 + shuttleOffset;
-    const shY = topThreadY + 26;
-    ctx.fillStyle = "#8a5329";
+    // Heddle reed bar and rocking wooden boat shuttle
+    drawWoodBeam(ctx, lx + 16, topY + 28, lw - 32, 9, false);
+    const shuttleX = lx + lw / 2 + Math.sin(state.elapsedTime * 1.05) * 26;
+    const shuttleY = topY + 26;
+    ctx.fillStyle = "#8a5228";
     ctx.beginPath();
-    ctx.moveTo(shX - 28, shY);
-    ctx.quadraticCurveTo(shX, shY - 10, shX + 28, shY);
-    ctx.quadraticCurveTo(shX, shY + 10, shX - 28, shY);
+    ctx.moveTo(shuttleX - 30, shuttleY);
+    ctx.quadraticCurveTo(shuttleX, shuttleY - 9, shuttleX + 30, shuttleY);
+    ctx.quadraticCurveTo(shuttleX, shuttleY + 9, shuttleX - 30, shuttleY);
     ctx.fill();
     ctx.fillStyle = PALETTE.crimson;
-    ctx.fillRect(shX - 9, shY - 3, 18, 6);
+    ctx.fillRect(shuttleX - 9, shuttleY - 3, 18, 6);
 
     ctx.restore();
   }
 
   /**
-   * Draws a wooden peg rack on the left wall holding colorful yarn bobbins.
-   * @param {CanvasRenderingContext2D} ctx
+   * Draws an interlocking pair of rotating brass cogwheels on the loom's right.
    */
-  function drawYarnRack(ctx) {
-    const rackX = 58;
-    const rackY = 92;
-    drawWoodBeam(ctx, rackX, rackY, 132, 16, false);
-    drawWoodBeam(ctx, rackX, rackY + 64, 132, 16, false);
+  function drawMeshedGearTrain(ctx) {
+    drawGear(ctx, 764, 128, 26, 12, state.gearAngle, PALETTE.brassMid);
+    drawGear(ctx, 804, 158, 19, 9, -state.gearAngle * (12 / 9) + 0.2, PALETTE.copperMid);
+    drawGear(ctx, 770, 190, 15, 8, state.gearAngle * 1.5, PALETTE.brassDark);
+  }
 
-    const spoolColors = [
+  /**
+   * Draws a wooden yarn spool creel rack holding colored thread cones.
+   */
+  function drawYarnCreelRack(ctx) {
+    const rx = 834;
+    const ry = 88;
+    drawWoodBeam(ctx, rx, ry, 96, 12, false);
+    drawWoodBeam(ctx, rx, ry + 56, 96, 12, false);
+
+    const colors = [
       PALETTE.crimson,
       PALETTE.ochre,
       PALETTE.indigo,
@@ -414,183 +876,997 @@
     ];
 
     for (let i = 0; i < 3; i++) {
-      drawYarnSpool(ctx, rackX + 24 + i * 40, rackY - 26, spoolColors[i]);
-      drawYarnSpool(ctx, rackX + 24 + i * 40, rackY + 38, spoolColors[i + 3]);
+      drawYarnCone(ctx, rx + 18 + i * 30, ry - 26, colors[i]);
+      drawYarnCone(ctx, rx + 18 + i * 30, ry + 30, colors[i + 3]);
     }
   }
 
-  /**
-   * Draws a single vertical yarn bobbin spool.
-   */
-  function drawYarnSpool(ctx, x, y, threadColor) {
-    // Wooden spool flanges
-    ctx.fillStyle = PALETTE.beamLight;
-    ctx.fillRect(x - 11, y, 22, 4);
-    ctx.fillRect(x - 11, y + 22, 22, 4);
+  function drawYarnCone(ctx, x, y, color) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(x - 10, y + 24);
+    ctx.lineTo(x - 6, y + 2);
+    ctx.lineTo(x + 6, y + 2);
+    ctx.lineTo(x + 10, y + 24);
+    ctx.closePath();
+    ctx.fill();
 
-    // Wound yarn body
-    ctx.fillStyle = threadColor;
-    ctx.fillRect(x - 9, y + 4, 18, 18);
-
-    // Highlight thread wrap
     ctx.fillStyle = "rgba(255, 255, 255, 0.18)";
-    ctx.fillRect(x - 6, y + 4, 4, 18);
+    ctx.fillRect(x - 3, y + 3, 3, 20);
+
+    ctx.fillStyle = PALETTE.beamDark;
+    ctx.fillRect(x - 11, y + 24, 22, 3);
   }
 
   /**
-   * Draws the lower heavy workbench floor apron beneath the machinery.
-   * @param {CanvasRenderingContext2D} ctx
+   * Draws taut background textile guide threads spanning from spool racks and
+   * ceiling eyelets down into the loom and inspection rig.
    */
-  function drawWorkshopBench(ctx) {
-    const benchY = 584;
-    const benchH = CANVAS_HEIGHT - benchY;
+  function drawBackgroundThreads(ctx) {
+    ctx.save();
+    const threads = [
+      { x1: 852, y1: 66, x2: 718, y2: 88, color: "rgba(201, 137, 42, 0.36)" },
+      { x1: 882, y1: 66, x2: 718, y2: 102, color: "rgba(151, 45, 43, 0.38)" },
+      { x1: 912, y1: 66, x2: 718, y2: 118, color: "rgba(243, 227, 195, 0.3)" },
+      { x1: 298, y1: 56, x2: 392, y2: 96, color: "rgba(243, 227, 195, 0.25)" },
+      { x1: 324, y1: 56, x2: 392, y2: 114, color: "rgba(201, 137, 42, 0.25)" },
+    ];
 
-    const benchGrad = ctx.createLinearGradient(0, benchY, 0, CANVAS_HEIGHT);
-    benchGrad.addColorStop(0, "#3b2415");
-    benchGrad.addColorStop(0.12, "#2b1a0f");
-    benchGrad.addColorStop(1, "#140c07");
-    ctx.fillStyle = benchGrad;
-    ctx.fillRect(0, benchY, CANVAS_WIDTH, benchH);
-
-    // Brass trim edge along workbench top
-    ctx.fillStyle = PALETTE.brassDark;
-    ctx.fillRect(0, benchY, CANVAS_WIDTH, 5);
-    ctx.fillStyle = PALETTE.brassMid;
-    ctx.fillRect(0, benchY, CANVAS_WIDTH, 2);
-
-    // Plank dividers
-    ctx.strokeStyle = "rgba(0, 0, 0, 0.45)";
-    ctx.lineWidth = 2;
-    for (let px = 120; px < CANVAS_WIDTH; px += 150) {
+    ctx.lineWidth = 1.2;
+    for (const th of threads) {
+      const midX = (th.x1 + th.x2) / 2;
+      const sag = 8 + Math.sin(state.elapsedTime * 1.6 + th.x1) * 1.5;
+      ctx.strokeStyle = th.color;
       ctx.beginPath();
-      ctx.moveTo(px, benchY + 5);
-      ctx.lineTo(px, CANVAS_HEIGHT);
+      ctx.moveTo(th.x1, th.y1);
+      ctx.quadraticCurveTo(midX, (th.y1 + th.y2) / 2 + sag, th.x2, th.y2);
       ctx.stroke();
     }
+    ctx.restore();
   }
 
   // --------------------------------------------------------------------------
-  // 3. Two Conveyor Belts
+  // 4. Overhead Metal Gantry, Copper Pipes & Pressure Gauge
   // --------------------------------------------------------------------------
 
-  /**
-   * Draws both upper and lower industrial textile conveyor belts.
-   * @param {CanvasRenderingContext2D} ctx
-   */
-  function drawConveyorBelts(ctx) {
-    // Upper conveyor belt feeding upper output chute
-    drawSingleConveyorBelt(ctx, {
-      x: 58,
-      y: 248,
-      width: 816,
-      height: 44,
-      label: "FEED A — WARP LINE",
-    });
-
-    // Lower conveyor belt feeding lower output chute
-    drawSingleConveyorBelt(ctx, {
-      x: 58,
-      y: 492,
-      width: 816,
-      height: 44,
-      label: "FEED B — WEFT LINE",
-    });
-  }
-
-  /**
-   * Renders a single animated conveyor belt with wooden legs, iron rail,
-   * rotating drive rollers, and moving woven-canvas slats.
-   */
-  function drawSingleConveyorBelt(ctx, cfg) {
-    const { x, y, width, height, label } = cfg;
-
+  function drawMetalStructuresAndPipes(ctx) {
     ctx.save();
 
-    // Support legs descending to the workbench
-    drawWoodBeam(ctx, x + 46, y + height - 4, 18, 584 - (y + height - 4), true);
-    drawWoodBeam(ctx, x + width - 64, y + height - 4, 18, 584 - (y + height - 4), true);
+    // Copper steam/tension conduit pipe spanning upper workshop wall
+    const pipeGrad = ctx.createLinearGradient(0, 52, 0, 62);
+    pipeGrad.addColorStop(0, PALETTE.copperDark);
+    pipeGrad.addColorStop(0.4, PALETTE.copperBright);
+    pipeGrad.addColorStop(1, PALETTE.copperDark);
+    ctx.fillStyle = pipeGrad;
+    ctx.fillRect(30, 53, 1140, 8);
 
-    // Outer wrought-iron conveyor housing
-    const housingGrad = ctx.createLinearGradient(x, y, x, y + height);
-    housingGrad.addColorStop(0, PALETTE.ironLight);
-    housingGrad.addColorStop(0.5, PALETTE.ironMid);
-    housingGrad.addColorStop(1, PALETTE.ironDark);
+    // Pipe mounting collars
+    for (let cx = 140; cx <= 1080; cx += 188) {
+      ctx.fillStyle = PALETTE.ironMid;
+      ctx.fillRect(cx - 4, 50, 8, 14);
+      drawRivet(ctx, cx, 57, 2);
+    }
 
-    drawRoundedRect(ctx, x, y, width, height, 23);
-    ctx.fillStyle = housingGrad;
+    // Overhead wrought-iron I-beam gantry carrying central caliper support
+    ctx.fillStyle = PALETTE.ironDark;
+    ctx.fillRect(430, 224, 290, 12);
+    ctx.fillStyle = PALETTE.ironLight;
+    ctx.fillRect(430, 224, 290, 3);
+
+    // Brass tension pressure gauge on left-center iron column
+    drawBrassPressureGauge(ctx, 253, 210, 18);
+
+    ctx.restore();
+  }
+
+  function drawBrassPressureGauge(ctx, cx, cy, r) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fillStyle = PALETTE.brassMid;
     ctx.fill();
-    ctx.strokeStyle = "#111316";
+    ctx.strokeStyle = PALETTE.ironDark;
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    // Moving belt track surface (woven dark canvas strip)
-    const trackX = x + 22;
-    const trackW = width - 44;
-    const trackY = y + 6;
-    const trackH = height - 12;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r - 4, 0, Math.PI * 2);
+    ctx.fillStyle = PALETTE.parchment;
+    ctx.fill();
 
-    ctx.fillStyle = "#1e1a17";
+    // Animated subtly oscillating needle
+    const needleAngle = -0.9 + Math.sin(state.elapsedTime * 1.7) * 0.22;
+    ctx.strokeStyle = PALETTE.crimson;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(
+      cx + Math.cos(needleAngle) * (r - 6),
+      cy + Math.sin(needleAngle) * (r - 6)
+    );
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, 2.5, 0, Math.PI * 2);
+    ctx.fillStyle = PALETTE.ironDark;
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // --------------------------------------------------------------------------
+  // 5. Ground Contact Shadows
+  // --------------------------------------------------------------------------
+
+  function drawGroundShadows(ctx) {
+    drawShadowEllipse(ctx, 74, 594, 56, 15, 0.55); // Left entry stand
+    drawShadowEllipse(ctx, 275, 588, 130, 14, 0.45); // Incoming conveyor legs
+    drawShadowEllipse(ctx, 572, 622, 118, 22, 0.6); // Central caliper pedestal
+    drawShadowEllipse(ctx, 790, 588, 72, 13, 0.45); // Right conveyor struts
+    drawShadowEllipse(ctx, 945, 624, 72, 17, 0.58); // Left output chute basket
+    drawShadowEllipse(ctx, 1102, 624, 72, 17, 0.58); // Right output chute basket
+  }
+
+  function drawShadowEllipse(ctx, cx, cy, rx, ry, alpha) {
+    ctx.save();
+    const grad = ctx.createRadialGradient(cx, cy, 4, cx, cy, rx);
+    grad.addColorStop(0, `rgba(8, 4, 2, ${alpha})`);
+    grad.addColorStop(1, "rgba(8, 4, 2, 0)");
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // --------------------------------------------------------------------------
+  // 6. LEFT SIDE: Incoming Entry Point & Incoming Conveyor Belt
+  // --------------------------------------------------------------------------
+
+  function drawIncomingEntryAndConveyor(ctx) {
+    // Wooden & iron support legs descending from incoming conveyor to floor
+    drawWoodBeam(ctx, 152, 418, 18, 170, true);
+    drawWoodBeam(ctx, 386, 418, 18, 170, true);
+    drawWoodBeam(ctx, 166, 512, 224, 14, false);
+
+    // Incoming Conveyor Belt (x = 100..458, y = 374, h = 48)
+    drawConveyorBelt(ctx, {
+      x: 100,
+      y: 374,
+      width: 358,
+      height: 48,
+      rollerCount: 5,
+      direction: 1,
+      label: "INCOMING FEED",
+      labelX: 256,
+    });
+
+    // Left-side Incoming Parts Entry Gate / Hopper (x = 18..126, y = 264..456)
+    drawIncomingEntryGate(ctx);
+  }
+
+  /**
+   * Draws the riveted cast-iron & brass incoming parts entry gate on the left.
+   */
+  function drawIncomingEntryGate(ctx) {
+    const gx = 20;
+    const gy = 276;
+    const gw = 104;
+    const gh = 172;
+
+    ctx.save();
+
+    // Support legs anchoring the entry gate to the wooden floor
+    drawWoodBeam(ctx, gx + 14, gy + gh - 8, 20, 594 - (gy + gh - 8), true);
+    drawWoodBeam(ctx, gx + gw - 34, gy + gh - 8, 20, 594 - (gy + gh - 8), true);
+
+    // Tapered overhead intake funnel hood
+    ctx.beginPath();
+    ctx.moveTo(gx + 8, gy - 32);
+    ctx.lineTo(gx + gw - 6, gy - 12);
+    ctx.lineTo(gx + gw - 12, gy + 24);
+    ctx.lineTo(gx + 14, gy + 24);
+    ctx.closePath();
+
+    const hoodGrad = ctx.createLinearGradient(gx, gy - 32, gx + gw, gy + 24);
+    hoodGrad.addColorStop(0, PALETTE.copperDark);
+    hoodGrad.addColorStop(0.5, PALETTE.copperMid);
+    hoodGrad.addColorStop(1, PALETTE.copperDark);
+    ctx.fillStyle = hoodGrad;
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.brassDark;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Main sculpted cast-iron gate housing
+    const bodyGrad = ctx.createLinearGradient(gx, gy, gx + gw, gy);
+    bodyGrad.addColorStop(0, PALETTE.ironDark);
+    bodyGrad.addColorStop(0.45, PALETTE.ironMid);
+    bodyGrad.addColorStop(1, PALETTE.ironDark);
+
+    drawRoundedRect(ctx, gx, gy + 16, gw, gh - 16, 10);
+    ctx.fillStyle = bodyGrad;
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.brassMid;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Archway exit mouth onto the incoming conveyor belt
+    const mouthX = gx + 38;
+    const mouthY = 342;
+    const mouthW = 66;
+    const mouthH = 82;
+    traceArchPath(ctx, mouthX, mouthY, mouthW, mouthH, 28);
+    ctx.fillStyle = "#0e0906";
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.brassDark;
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+
+    // Heavy canvas strip curtains hanging inside the entry tunnel
+    for (let sx = mouthX + 10; sx < mouthX + mouthW - 10; sx += 14) {
+      const sway = Math.sin(state.elapsedTime * 2.4 + sx) * 2;
+      ctx.fillStyle = "#5b3b25";
+      ctx.beginPath();
+      ctx.moveTo(sx, mouthY + 12);
+      ctx.lineTo(sx + 10, mouthY + 12);
+      ctx.lineTo(sx + 10 + sway, mouthY + 62);
+      ctx.lineTo(sx + sway, mouthY + 62);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Glowing amber pilot lamp & "ENTRY" brass plaque
+    const glow = ctx.createRadialGradient(gx + 52, gy + 36, 2, gx + 52, gy + 36, 18);
+    glow.addColorStop(0, "rgba(255, 210, 110, 0.95)");
+    glow.addColorStop(1, "rgba(255, 180, 60, 0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(gx + 52, gy + 36, 18, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(gx + 52, gy + 36, 6, 0, Math.PI * 2);
+    ctx.fillStyle = PALETTE.brassBright;
+    ctx.fill();
+
+    drawLabelPlaque(ctx, gx + 10, gy + 48, gw - 20, 20, "ENTRY GATE", 10);
+
+    drawRivet(ctx, gx + 10, gy + 26, 3);
+    drawRivet(ctx, gx + gw - 10, gy + 26, 3);
+    drawRivet(ctx, gx + 10, gy + gh - 12, 3);
+    drawRivet(ctx, gx + gw - 10, gy + gh - 12, 3);
+
+    ctx.restore();
+  }
+
+  // --------------------------------------------------------------------------
+  // 7. CENTER: Measurement Stage & Large Two-Node Shuttle-Weft Caliper
+  // --------------------------------------------------------------------------
+
+  /**
+   * Draws the central cast-iron pedestal and illuminated measurement platen.
+   */
+  function drawMeasurementStage(ctx) {
+    const cx = CALIPER_CFG.centerX;
+
+    ctx.save();
+
+    // Heavy cast-iron pedestal anchored to the wooden floor
+    ctx.beginPath();
+    ctx.moveTo(cx - 58, 434);
+    ctx.lineTo(cx + 58, 434);
+    ctx.lineTo(cx + 96, 616);
+    ctx.lineTo(cx - 96, 616);
+    ctx.closePath();
+
+    const pedGrad = ctx.createLinearGradient(cx - 96, 434, cx + 96, 616);
+    pedGrad.addColorStop(0, PALETTE.ironMid);
+    pedGrad.addColorStop(0.5, PALETTE.ironDark);
+    pedGrad.addColorStop(1, "#121417");
+    ctx.fillStyle = pedGrad;
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.brassDark;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Recessed arched relief inside the pedestal base
+    traceArchPath(ctx, cx - 34, 520, 68, 86, 34);
+    ctx.fillStyle = "#120d09";
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.ironLight;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Brass bolted floor flange
+    drawRoundedRect(ctx, cx - 106, 608, 212, 16, 5);
+    ctx.fillStyle = PALETTE.brassDark;
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.brassMid;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    drawRivet(ctx, cx - 90, 616, 3.5);
+    drawRivet(ctx, cx + 90, 616, 3.5);
+
+    // Central inspection frame housing (x = 456..706, y = 236..556)
+    drawRoundedRect(ctx, 456, 236, 250, 320, 16);
+    const frameGrad = ctx.createLinearGradient(456, 236, 706, 556);
+    frameGrad.addColorStop(0, "rgba(38, 28, 20, 0.94)");
+    frameGrad.addColorStop(1, "rgba(18, 13, 9, 0.96)");
+    ctx.fillStyle = frameGrad;
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.brassMid;
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+
+    // Horizontal measurement platen / stage connecting incoming belt to diverter
+    const platenY = 374;
+    const platenH = 48;
+    drawRoundedRect(ctx, 452, platenY, 256, platenH, 6);
+    ctx.fillStyle = PALETTE.ironMid;
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.brassDark;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Frosted amber backlit measurement inspection window under the jaws
+    const winX = 484;
+    const winW = 148;
+    const winGrad = ctx.createLinearGradient(winX, platenY, winX + winW, platenY);
+    winGrad.addColorStop(0, "#3b2c1a");
+    winGrad.addColorStop(0.5, "#6b4f2a");
+    winGrad.addColorStop(1, "#3b2c1a");
+    ctx.fillStyle = winGrad;
+    ctx.fillRect(winX, platenY + 8, winW, platenH - 16);
+
+    // Etched optical alignment crosshairs inside the measurement platen
+    ctx.strokeStyle = "rgba(243, 207, 114, 0.45)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(winX + 6, CALIPER_CFG.centerY);
+    ctx.lineTo(winX + winW - 6, CALIPER_CFG.centerY);
+    ctx.moveTo(528, platenY + 10);
+    ctx.lineTo(528, platenY + platenH - 10);
+    ctx.stroke();
+
+    // Corner brass bolts on inspection stage
+    drawRivet(ctx, 470, 250, 4);
+    drawRivet(ctx, 692, 250, 4);
+    drawRivet(ctx, 470, 542, 4);
+    drawRivet(ctx, 692, 542, 4);
+
+    drawLabelPlaque(ctx, 466, 240, 140, 18, "MEASUREMENT ZONE", 9);
+
+    ctx.restore();
+  }
+
+  /**
+   * Draws the large adjustable two-node shuttle-weft caliper, including its
+   * graduated scale, metal measuring jaws, sliding carriages, and brass nodes.
+   */
+  function drawShuttleWeftCaliper(ctx) {
+    const cx = CALIPER_CFG.centerX;
+    const cy = CALIPER_CFG.centerY;
+    const topY = cy + state.caliper.topOffset;
+    const botY = cy + state.caliper.bottomOffset;
+    const apertureMm = Math.round(((botY - topY) / 224) * 100);
+
+    ctx.save();
+
+    // Soft measurement beam glow between the two jaw tips
+    const beamX = 526;
+    const glowGrad = ctx.createLinearGradient(beamX - 18, topY, beamX + 18, botY);
+    glowGrad.addColorStop(0, "rgba(243, 207, 114, 0.16)");
+    glowGrad.addColorStop(0.5, "rgba(243, 207, 114, 0.06)");
+    glowGrad.addColorStop(1, "rgba(243, 207, 114, 0.16)");
+    ctx.fillStyle = glowGrad;
+    ctx.fillRect(beamX - 24, topY, 48, botY - topY);
+
+    ctx.strokeStyle = "rgba(243, 207, 114, 0.72)";
+    ctx.setLineDash([5, 4]);
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(beamX, topY);
+    ctx.lineTo(beamX, botY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Vertical machined steel rail spine
+    const railGrad = ctx.createLinearGradient(cx - 10, cy, cx + 10, cy);
+    railGrad.addColorStop(0, PALETTE.ironDark);
+    railGrad.addColorStop(0.45, PALETTE.steelBright);
+    railGrad.addColorStop(1, PALETTE.ironMid);
+    ctx.fillStyle = railGrad;
+    ctx.fillRect(cx - 10, CALIPER_CFG.railTop - 10, 20, 272);
+    ctx.strokeStyle = "#111316";
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(cx - 10, CALIPER_CFG.railTop - 10, 20, 272);
+
+    // Graduated Brass & Ivory Caliper Measurement Scale Plate (to right of spine)
+    const scaleX = cx + 12;
+    const scaleW = 42;
+    const scaleTop = CALIPER_CFG.railTop - 6;
+    const scaleH = 264;
+
+    drawRoundedRect(ctx, scaleX, scaleTop, scaleW, scaleH, 4);
+    const scaleGrad = ctx.createLinearGradient(scaleX, scaleTop, scaleX + scaleW, scaleTop);
+    scaleGrad.addColorStop(0, PALETTE.brassMid);
+    scaleGrad.addColorStop(0.22, PALETTE.ivory);
+    scaleGrad.addColorStop(0.88, PALETTE.ivory);
+    scaleGrad.addColorStop(1, PALETTE.brassDark);
+    ctx.fillStyle = scaleGrad;
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.brassDark;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Scale tick marks and numerals (0..100 weft gauge)
+    ctx.strokeStyle = "#2b1c08";
+    ctx.fillStyle = "#2b1c08";
+    ctx.font = "bold 9px Georgia, serif";
+    ctx.textAlign = "right";
+    ctx.textBaseline = "middle";
+
+    const tickStart = CALIPER_CFG.railTop;
+    const tickEnd = CALIPER_CFG.railBottom;
+    const totalTicks = 24;
+    for (let i = 0; i <= totalTicks; i++) {
+      const ty = tickStart + (i / totalTicks) * (tickEnd - tickStart);
+      const isMajor = i % 4 === 0;
+      const tickLen = isMajor ? 14 : 7;
+
+      ctx.lineWidth = isMajor ? 1.5 : 1;
+      ctx.beginPath();
+      ctx.moveTo(scaleX + 4, ty);
+      ctx.lineTo(scaleX + 4 + tickLen, ty);
+      ctx.stroke();
+
+      if (isMajor) {
+        const val = Math.abs(Math.round(((ty - cy) / (tickEnd - tickStart)) * 100));
+        ctx.fillText(String(val), scaleX + scaleW - 5, ty);
+      }
+    }
+
+    // Upper & lower machined metal jaws + sliding nodes
+    drawCaliperJawAndNode(ctx, cx, topY, -1, "N1", state.caliper.hoveredNode === "top" || state.caliper.draggingNode === "top");
+    drawCaliperJawAndNode(ctx, cx, botY, 1, "N2", state.caliper.hoveredNode === "bottom" || state.caliper.draggingNode === "bottom");
+
+    // Live Vernier Aperture Readout Plaque at bottom of caliper frame
+    drawLabelPlaque(ctx, 492, 528, 180, 20, `CALIPER GAP: ${apertureMm} WEFT`, 10);
+
+    ctx.restore();
+  }
+
+  /**
+   * Draws a single beveled metal measuring jaw, brass carriage, scale pointer,
+   * and interactive tactile control node.
+   */
+  function drawCaliperJawAndNode(ctx, cx, ny, dir, tag, active) {
+    ctx.save();
+
+    // Sculpted machined steel measuring jaw extending left over the stage
+    ctx.beginPath();
+    ctx.moveTo(cx - 10, ny - 10 * dir);
+    ctx.lineTo(cx - 66, ny - 10 * dir);
+    ctx.quadraticCurveTo(cx - 86, ny - 10 * dir, cx - 88, ny + 12 * dir);
+    ctx.lineTo(cx - 70, ny + 4 * dir);
+    ctx.lineTo(cx - 46, ny + 4 * dir);
+    ctx.lineTo(cx - 10, ny + 8 * dir);
+    ctx.closePath();
+
+    const jawGrad = ctx.createLinearGradient(cx - 88, ny - 12, cx - 10, ny + 12);
+    jawGrad.addColorStop(0, PALETTE.steelBright);
+    jawGrad.addColorStop(0.55, PALETTE.steelMid);
+    jawGrad.addColorStop(1, PALETTE.ironMid);
+    ctx.fillStyle = jawGrad;
+    ctx.fill();
+    ctx.strokeStyle = "#16191e";
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+
+    // Chamfered steel highlight edge along jaw blade
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.35)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(cx - 14, ny - 7 * dir);
+    ctx.lineTo(cx - 68, ny - 7 * dir);
+    ctx.stroke();
+
+    // Sliding brass carriage clamping around the central spine
+    const carGrad = ctx.createLinearGradient(cx - 16, ny - 13, cx + 16, ny + 13);
+    carGrad.addColorStop(0, PALETTE.brassBright);
+    carGrad.addColorStop(0.5, PALETTE.brassMid);
+    carGrad.addColorStop(1, PALETTE.brassDark);
+
+    drawRoundedRect(ctx, cx - 16, ny - 13, 32, 26, 4);
+    ctx.fillStyle = carGrad;
+    ctx.fill();
+    ctx.strokeStyle = "#2b1c07";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Brass linkage bar + red vernier pointer arrow pointing at scale ticks
+    ctx.fillStyle = PALETTE.brassDark;
+    ctx.fillRect(cx + 16, ny - 4, CALIPER_CFG.nodeX - cx - 16, 8);
+
+    ctx.fillStyle = PALETTE.crimson;
+    ctx.beginPath();
+    ctx.moveTo(cx + 16, ny);
+    ctx.lineTo(cx + 25, ny - 5);
+    ctx.lineTo(cx + 25, ny + 5);
+    ctx.closePath();
+    ctx.fill();
+
+    // Tactile circular Node knob (N1 / N2)
+    const nx = CALIPER_CFG.nodeX;
+    const nr = CALIPER_CFG.nodeRadius;
+
+    const haloRadius = active ? 32 : 24;
+    const haloAlpha = active ? 0.65 : 0.35;
+    const glow = ctx.createRadialGradient(nx, ny, 2, nx, ny, haloRadius);
+    glow.addColorStop(0, `rgba(243, 207, 114, ${haloAlpha})`);
+    glow.addColorStop(1, "rgba(243, 207, 114, 0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(nx, ny, haloRadius, 0, Math.PI * 2);
+    ctx.fill();
+
+    const knobGrad = ctx.createRadialGradient(nx - 5, ny - 5, 2, nx, ny, nr);
+    knobGrad.addColorStop(0, active ? "#fff0b8" : PALETTE.brassBright);
+    knobGrad.addColorStop(0.6, PALETTE.brassMid);
+    knobGrad.addColorStop(1, PALETTE.brassDark);
+
+    ctx.beginPath();
+    ctx.arc(nx, ny, nr, 0, Math.PI * 2);
+    ctx.fillStyle = knobGrad;
+    ctx.fill();
+    ctx.strokeStyle = active ? "#fff3c4" : "#2c1c05";
+    ctx.lineWidth = active ? 2.5 : 2;
+    ctx.stroke();
+
+    // Inner knurled ring
+    ctx.beginPath();
+    ctx.arc(nx, ny, nr - 5, 0, Math.PI * 2);
+    ctx.strokeStyle = "rgba(44, 28, 5, 0.45)";
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    ctx.fillStyle = "#221404";
+    ctx.font = "bold 10px Georgia, serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(tag, nx, ny + 0.5);
+
+    ctx.restore();
+  }
+
+  // --------------------------------------------------------------------------
+  // 8. RIGHT SIDE: Diverter, Upper & Lower Conveyors, Left & Right Output Chutes
+  // --------------------------------------------------------------------------
+
+  function drawRightOutputSystem(ctx) {
+    // Structural legs supporting the right-side conveyor assembly
+    drawWoodBeam(ctx, 782, 488, 16, 100, true);
+    drawWoodBeam(ctx, 846, 314, 16, 274, true);
+
+    // Diagonal iron truss strut supporting the cantilevered upper conveyor
+    ctx.save();
+    ctx.strokeStyle = PALETTE.ironMid;
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    ctx.moveTo(854, 420);
+    ctx.lineTo(954, 314);
+    ctx.stroke();
+    ctx.restore();
+
+    // Diverter routing manifold connecting measurement platen to upper & lower lines
+    drawDiverterManifold(ctx);
+
+    // Upper Output Conveyor (feeds Right Output Chute)
+    drawConveyorBelt(ctx, {
+      x: 740,
+      y: 276,
+      width: 314,
+      height: 40,
+      rollerCount: 5,
+      direction: 1,
+      label: "UPPER OUTPUT CONVEYOR",
+      labelX: 897,
+    });
+
+    // Lower Output Conveyor (feeds Left Output Chute)
+    drawConveyorBelt(ctx, {
+      x: 740,
+      y: 454,
+      width: 162,
+      height: 40,
+      rollerCount: 3,
+      direction: 1,
+      label: "LOWER OUTPUT CONVEYOR",
+      labelX: 821,
+    });
+
+    // Left Output Chute (fed by Lower Output Conveyor)
+    drawOutputChute(ctx, {
+      x: 886,
+      y: 462,
+      width: 120,
+      height: 156,
+      title: "LEFT CHUTE",
+      subtitle: "COARSE WEFT",
+      bannerColor: PALETTE.indigo,
+      accentColor: PALETTE.copperBright,
+      isTall: false,
+    });
+
+    // Right Output Chute (fed by Upper Output Conveyor)
+    drawOutputChute(ctx, {
+      x: 1042,
+      y: 292,
+      width: 120,
+      height: 326,
+      title: "RIGHT CHUTE",
+      subtitle: "FINE WARP",
+      bannerColor: PALETTE.crimson,
+      accentColor: PALETTE.brassBright,
+      isTall: true,
+    });
+  }
+
+  /**
+   * Draws the interactive brass-and-iron Y-junction diverter manifold.
+   */
+  function drawDiverterManifold(ctx) {
+    const dx = DIVERTER_CFG.x;
+    const dy = DIVERTER_CFG.y;
+
+    ctx.save();
+
+    // Y-shaped steel chute manifold branching up (y=296) and down (y=474)
+    ctx.beginPath();
+    ctx.moveTo(702, 372);
+    ctx.lineTo(748, 276);
+    ctx.lineTo(754, 316);
+    ctx.lineTo(732, 398);
+    ctx.lineTo(754, 454);
+    ctx.lineTo(748, 494);
+    ctx.lineTo(702, 424);
+    ctx.closePath();
+
+    const manGrad = ctx.createLinearGradient(702, 276, 754, 494);
+    manGrad.addColorStop(0, PALETTE.ironMid);
+    manGrad.addColorStop(0.5, PALETTE.ironDark);
+    manGrad.addColorStop(1, PALETTE.ironMid);
+    ctx.fillStyle = manGrad;
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.brassDark;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Rotating brass diverter tongue/gate inside the Y-junction
+    ctx.save();
+    ctx.translate(dx - 8, dy);
+    ctx.rotate(state.diverter.angle);
+
+    ctx.fillStyle = state.diverter.hovered ? PALETTE.brassBright : PALETTE.brassMid;
+    ctx.beginPath();
+    ctx.moveTo(0, -7);
+    ctx.lineTo(36, -3);
+    ctx.lineTo(36, 3);
+    ctx.lineTo(0, 7);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = "#2b1c06";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.restore();
+
+    // Central pivot hub knob
+    ctx.beginPath();
+    ctx.arc(dx - 8, dy, 10, 0, Math.PI * 2);
+    ctx.fillStyle = state.diverter.hovered ? PALETTE.brassBright : PALETTE.brassMid;
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.ironDark;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  /**
+   * Draws an industrial brass-and-oak output chute with flared hopper mouth,
+   * riveted slide neck, guild plaque, and woven catch basket on the floor.
+   */
+  function drawOutputChute(ctx, cfg) {
+    const { x, y, width, height, title, subtitle, bannerColor, accentColor, isTall } = cfg;
+    const basketH = 62;
+    const neckH = height - basketH;
+
+    ctx.save();
+
+    // Flared copper-and-brass intake hopper at top of chute
+    ctx.beginPath();
+    ctx.moveTo(x - 6, y);
+    ctx.lineTo(x + width + 6, y);
+    ctx.lineTo(x + width - 10, y + 36);
+    ctx.lineTo(x + 10, y + 36);
+    ctx.closePath();
+
+    const hopperGrad = ctx.createLinearGradient(x, y, x + width, y);
+    hopperGrad.addColorStop(0, PALETTE.copperDark);
+    hopperGrad.addColorStop(0.5, PALETTE.copperMid);
+    hopperGrad.addColorStop(1, PALETTE.copperDark);
+    ctx.fillStyle = hopperGrad;
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.brassMid;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Dark interior opening of the chute hopper
+    ctx.beginPath();
+    ctx.ellipse(x + width / 2, y + 4, width * 0.44, 7, 0, 0, Math.PI * 2);
+    ctx.fillStyle = "#120c08";
+    ctx.fill();
+
+    // Riveted chute slide body descending into the woven basket
+    const bodyX = x + 12;
+    const bodyW = width - 24;
+    const bodyY = y + 34;
+    const bodyH = neckH - 34;
+
+    const neckGrad = ctx.createLinearGradient(bodyX, bodyY, bodyX + bodyW, bodyY);
+    neckGrad.addColorStop(0, PALETTE.ironDark);
+    neckGrad.addColorStop(0.45, PALETTE.ironMid);
+    neckGrad.addColorStop(1, PALETTE.ironDark);
+    ctx.fillStyle = neckGrad;
+    ctx.fillRect(bodyX, bodyY, bodyW, bodyH);
+    ctx.strokeStyle = PALETTE.brassDark;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(bodyX, bodyY, bodyW, bodyH);
+
+    // Decorative brass band & guild label plaque on the chute neck
+    const plaqueY = isTall ? bodyY + 86 : bodyY + 6;
+    ctx.fillStyle = bannerColor;
+    ctx.fillRect(bodyX + 6, plaqueY, bodyW - 12, 8);
+
+    drawLabelPlaque(ctx, bodyX + 4, plaqueY + 10, bodyW - 8, 32, title, 10, subtitle, accentColor);
+
+    // Woven tapestry catch basket sitting on the wooden floor
+    const binX = x + 4;
+    const binY = y + neckH - 4;
+    const binW = width - 8;
+    const binH = basketH;
+
+    const binGrad = ctx.createLinearGradient(binX, binY, binX + binW, binY);
+    binGrad.addColorStop(0, "#4a2e19");
+    binGrad.addColorStop(0.5, "#744c2b");
+    binGrad.addColorStop(1, "#3c2413");
+
+    ctx.beginPath();
+    ctx.moveTo(binX, binY);
+    ctx.lineTo(binX + binW, binY);
+    ctx.lineTo(binX + binW - 8, binY + binH);
+    ctx.lineTo(binX + 8, binY + binH);
+    ctx.closePath();
+    ctx.fillStyle = binGrad;
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.brassMid;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Basket weave crosshatching
+    ctx.strokeStyle = "rgba(20, 10, 4, 0.45)";
+    ctx.lineWidth = 1.5;
+    for (let wy = binY + 14; wy < binY + binH - 6; wy += 12) {
+      ctx.beginPath();
+      ctx.moveTo(binX + 6, wy);
+      ctx.lineTo(binX + binW - 6, wy);
+      ctx.stroke();
+    }
+    for (let wx = binX + 18; wx < binX + binW - 14; wx += 18) {
+      ctx.beginPath();
+      ctx.moveTo(wx, binY + 4);
+      ctx.lineTo(wx, binY + binH - 4);
+      ctx.stroke();
+    }
+
+    // Rim collar on basket top
+    drawRoundedRect(ctx, binX - 3, binY - 4, binW + 6, 10, 4);
+    ctx.fillStyle = PALETTE.beamMid;
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.brassDark;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  // --------------------------------------------------------------------------
+  // 9. Warm Industrial Lighting, Dust Motes & Title Plaque
+  // --------------------------------------------------------------------------
+
+  function drawWarmLightingAndAtmosphere(ctx) {
+    const lamps = [278, 572, 922];
+    const flicker = 0.94 + Math.sin(state.elapsedTime * 3.2) * 0.04;
+
+    ctx.save();
+
+    for (const lx of lamps) {
+      // Soft radial overhead warm light cone
+      const coneGrad = ctx.createRadialGradient(lx, 86, 10, lx, 340, 360);
+      coneGrad.addColorStop(0, `rgba(255, 208, 122, ${0.22 * flicker})`);
+      coneGrad.addColorStop(0.5, `rgba(235, 162, 72, ${0.08 * flicker})`);
+      coneGrad.addColorStop(1, "rgba(235, 162, 72, 0)");
+
+      ctx.fillStyle = coneGrad;
+      ctx.beginPath();
+      ctx.moveTo(lx - 22, 82);
+      ctx.lineTo(lx + 22, 82);
+      ctx.lineTo(lx + 240, 580);
+      ctx.lineTo(lx - 240, 580);
+      ctx.closePath();
+      ctx.fill();
+
+      // Iron chain descending from ceiling beam
+      ctx.strokeStyle = PALETTE.ironLight;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(lx, 46);
+      ctx.lineTo(lx, 70);
+      ctx.stroke();
+
+      // Warm glowing filament bulb
+      ctx.beginPath();
+      ctx.arc(lx, 86, 9, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(255, 234, 174, ${0.95 * flicker})`;
+      ctx.fill();
+
+      // Flared copper/enamel industrial lamp shade
+      ctx.beginPath();
+      ctx.moveTo(lx - 28, 84);
+      ctx.lineTo(lx - 9, 68);
+      ctx.lineTo(lx + 9, 68);
+      ctx.lineTo(lx + 28, 84);
+      ctx.closePath();
+      ctx.fillStyle = PALETTE.copperMid;
+      ctx.fill();
+      ctx.strokeStyle = PALETTE.brassBright;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+
+    // Floating illuminated textile dust motes
+    for (const mote of state.dustMotes) {
+      ctx.fillStyle = `rgba(255, 224, 165, ${mote.alpha})`;
+      ctx.beginPath();
+      ctx.arc(mote.x, mote.y, mote.radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Subtle atmospheric workshop edge vignette
+    const vignette = ctx.createRadialGradient(
+      CANVAS_WIDTH / 2,
+      CANVAS_HEIGHT / 2,
+      280,
+      CANVAS_WIDTH / 2,
+      CANVAS_HEIGHT / 2,
+      740
+    );
+    vignette.addColorStop(0, "rgba(0, 0, 0, 0)");
+    vignette.addColorStop(1, "rgba(8, 4, 2, 0.42)");
+    ctx.fillStyle = vignette;
+    ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+    ctx.restore();
+  }
+
+  /**
+   * Draws the engraved brass-and-oak workshop title plaque along the top beam.
+   */
+  function drawWorkshopTitlePlaque(ctx) {
+    const w = 264;
+    const h = 34;
+    const x = (CANVAS_WIDTH - w) / 2;
+    const y = 7;
+
+    ctx.save();
+    drawRoundedRect(ctx, x, y, w, h, 6);
+    ctx.fillStyle = "#1e120a";
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.brassMid;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    drawRivet(ctx, x + 12, y + h / 2, 2.5);
+    drawRivet(ctx, x + w - 12, y + h / 2, 2.5);
+
+    ctx.fillStyle = PALETTE.brassBright;
+    ctx.font = "bold 18px Georgia, serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("LOOM CALIPER", CANVAS_WIDTH / 2, y + h / 2 + 1);
+    ctx.restore();
+  }
+
+  // --------------------------------------------------------------------------
+  // Shared Procedural Drawing Helpers
+  // --------------------------------------------------------------------------
+
+  /**
+   * Draws a conveyor belt track with wrought-iron housing, moving canvas slats,
+   * brass guide rails, rotating rollers, and a nameplate plaque.
+   */
+  function drawConveyorBelt(ctx, cfg) {
+    const { x, y, width, height, rollerCount, direction, label, labelX } = cfg;
+
+    ctx.save();
+
+    // Outer rounded cast-iron conveyor frame
+    const frameGrad = ctx.createLinearGradient(x, y, x, y + height);
+    frameGrad.addColorStop(0, PALETTE.ironLight);
+    frameGrad.addColorStop(0.5, PALETTE.ironMid);
+    frameGrad.addColorStop(1, PALETTE.ironDark);
+
+    drawRoundedRect(ctx, x, y, width, height, height / 2);
+    ctx.fillStyle = frameGrad;
+    ctx.fill();
+    ctx.strokeStyle = "#101216";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Inner moving woven belt channel
+    const trackX = x + 20;
+    const trackW = width - 40;
+    const trackY = y + 5;
+    const trackH = height - 10;
+
+    ctx.fillStyle = "#1b1613";
     ctx.fillRect(trackX, trackY, trackW, trackH);
 
-    // Clipped animated belt slats / ribs moving left-to-right
+    // Clipped animated slats & chevrons
     ctx.save();
     ctx.beginPath();
     ctx.rect(trackX, trackY, trackW, trackH);
     ctx.clip();
 
-    const spacing = 36;
-    for (let sx = trackX - spacing + state.beltOffset; sx < trackX + trackW + spacing; sx += spacing) {
-      // Slat rib
-      ctx.fillStyle = "#3c3228";
-      ctx.fillRect(sx, trackY + 2, 8, trackH - 4);
-      ctx.fillStyle = "rgba(241, 206, 116, 0.16)";
+    const spacing = 32;
+    const offset = direction >= 0 ? state.beltOffset : spacing - state.beltOffset;
+    for (let sx = trackX - spacing + offset; sx < trackX + trackW + spacing; sx += spacing) {
+      ctx.fillStyle = "#3a2f25";
+      ctx.fillRect(sx, trackY + 2, 7, trackH - 4);
+      ctx.fillStyle = "rgba(243, 207, 114, 0.16)";
       ctx.fillRect(sx, trackY + 2, 2, trackH - 4);
 
-      // Small directional chevron indicating flow toward the right-side chutes
-      ctx.strokeStyle = "rgba(201, 148, 53, 0.35)";
+      ctx.strokeStyle = "rgba(201, 148, 53, 0.36)";
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.moveTo(sx + 16, trackY + 9);
-      ctx.lineTo(sx + 22, trackY + trackH / 2);
-      ctx.lineTo(sx + 16, trackY + trackH - 9);
+      ctx.moveTo(sx + 14, trackY + 7);
+      ctx.lineTo(sx + 20, trackY + trackH / 2);
+      ctx.lineTo(sx + 14, trackY + trackH - 7);
       ctx.stroke();
     }
     ctx.restore();
 
-    // Top and bottom brass guide rails along the belt
+    // Top & bottom brass guide rails
     ctx.fillStyle = PALETTE.brassDark;
-    ctx.fillRect(trackX, y + 2, trackW, 4);
-    ctx.fillRect(trackX, y + height - 6, trackW, 4);
+    ctx.fillRect(trackX, y + 2, trackW, 3);
+    ctx.fillRect(trackX, y + height - 5, trackW, 3);
 
-    // End rollers (left & right pulleys) + intermediate tension rollers
-    const rollerCount = 7;
+    // Animated drive & idler rollers
     for (let i = 0; i < rollerCount; i++) {
-      const rx = x + 23 + ((width - 46) * i) / (rollerCount - 1);
+      const rx = x + 20 + ((width - 40) * i) / (rollerCount - 1);
       const ry = y + height / 2;
-      const radius = i === 0 || i === rollerCount - 1 ? 15 : 8;
-      drawRoller(ctx, rx, ry, radius, state.beltOffset * 0.12);
+      const r = i === 0 || i === rollerCount - 1 ? height * 0.32 : height * 0.18;
+      drawRoller(ctx, rx, ry, r, state.beltOffset * 0.14 * direction);
     }
 
-    // Brass nameplate tag on left side of belt frame
-    ctx.fillStyle = "rgba(24, 15, 10, 0.85)";
-    drawRoundedRect(ctx, x + 28, y - 20, 144, 18, 4);
-    ctx.fill();
-    ctx.strokeStyle = PALETTE.brassDark;
-    ctx.lineWidth = 1;
-    ctx.stroke();
-
-    ctx.fillStyle = PALETTE.brassBright;
-    ctx.font = "bold 10px Georgia, serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(label, x + 100, y - 11);
+    // Small engraved brass label tag above belt
+    if (label) {
+      drawLabelPlaque(ctx, labelX - 78, y - 22, 156, 18, label, 9);
+    }
 
     ctx.restore();
   }
 
-  /**
-   * Draws a rotating brass & steel conveyor roller wheel.
-   */
   function drawRoller(ctx, cx, cy, r, angle) {
     ctx.save();
     ctx.translate(cx, cy);
@@ -604,7 +1880,6 @@
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    // Inner spoke cross to make rotation clearly readable
     ctx.strokeStyle = "#4d3510";
     ctx.lineWidth = 1.5;
     ctx.beginPath();
@@ -622,420 +1897,163 @@
     ctx.restore();
   }
 
-  // --------------------------------------------------------------------------
-  // 4. Two Output Chutes (Right Side)
-  // --------------------------------------------------------------------------
+  function drawWoodBeam(ctx, x, y, w, h, vertical) {
+    const grad = vertical
+      ? ctx.createLinearGradient(x, y, x + w, y)
+      : ctx.createLinearGradient(x, y, x, y + h);
 
-  /**
-   * Draws the two competing textile output chutes on the right side of the bench.
-   * @param {CanvasRenderingContext2D} ctx
-   */
-  function drawOutputChutes(ctx) {
-    // Upper Chute: Fine Tapestry Grade
-    drawSingleOutputChute(ctx, {
-      x: 874,
-      y: 212,
-      width: 268,
-      height: 114,
-      accentColor: PALETTE.brassBright,
-      badgeColor: PALETTE.crimson,
-      title: "CHUTE I",
-      subtitle: "FINE TAPESTRY",
-    });
+    grad.addColorStop(0, PALETTE.beamDark);
+    grad.addColorStop(0.35, PALETTE.beamMid);
+    grad.addColorStop(0.65, PALETTE.beamLight);
+    grad.addColorStop(1, PALETTE.beamDark);
 
-    // Lower Chute: Coarse Weft / Salvage Grade
-    drawSingleOutputChute(ctx, {
-      x: 874,
-      y: 456,
-      width: 268,
-      height: 114,
-      accentColor: PALETTE.copperBright,
-      badgeColor: PALETTE.indigo,
-      title: "CHUTE II",
-      subtitle: "COARSE WEFT",
-    });
-  }
+    ctx.fillStyle = grad;
+    ctx.fillRect(x, y, w, h);
 
-  /**
-   * Renders a flared brass-and-oak industrial output chute with catch bin.
-   */
-  function drawSingleOutputChute(ctx, cfg) {
-    const { x, y, width, height, accentColor, badgeColor, title, subtitle } = cfg;
-
-    ctx.save();
-
-    // Flared intake hopper mouth connecting to the right end of the conveyor
-    ctx.beginPath();
-    ctx.moveTo(x, y + 20);
-    ctx.lineTo(x + 68, y + 6);
-    ctx.lineTo(x + 68, y + height - 6);
-    ctx.lineTo(x, y + height - 20);
-    ctx.closePath();
-
-    const mouthGrad = ctx.createLinearGradient(x, y, x + 68, y);
-    mouthGrad.addColorStop(0, "#120d09");
-    mouthGrad.addColorStop(1, "#35261a");
-    ctx.fillStyle = mouthGrad;
-    ctx.fill();
-    ctx.strokeStyle = PALETTE.brassMid;
-    ctx.lineWidth = 2.5;
-    ctx.stroke();
-
-    // Main angled chute body
-    const bodyX = x + 66;
-    const bodyW = width - 66;
-    const bodyGrad = ctx.createLinearGradient(bodyX, y, bodyX, y + height);
-    bodyGrad.addColorStop(0, PALETTE.beamLight);
-    bodyGrad.addColorStop(0.5, PALETTE.beamMid);
-    bodyGrad.addColorStop(1, PALETTE.beamDark);
-
-    drawRoundedRect(ctx, bodyX, y + 6, bodyW - 46, height - 12, 6);
-    ctx.fillStyle = bodyGrad;
-    ctx.fill();
-    ctx.strokeStyle = PALETTE.brassDark;
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    // Woven wicker/iron catch basket at the far right end of the chute
-    const binX = x + width - 50;
-    const binY = y + 14;
-    const binW = 48;
-    const binH = height - 28;
-    ctx.fillStyle = "#5c3d22";
-    drawRoundedRect(ctx, binX, binY, binW, binH, 6);
-    ctx.fill();
-    ctx.strokeStyle = PALETTE.brassMid;
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    // Basket weave crosshatch lines
-    ctx.strokeStyle = "rgba(25, 14, 7, 0.5)";
+    ctx.strokeStyle = "rgba(0, 0, 0, 0.48)";
     ctx.lineWidth = 1.5;
-    for (let wy = binY + 12; wy < binY + binH - 6; wy += 12) {
-      ctx.beginPath();
-      ctx.moveTo(binX + 4, wy);
-      ctx.lineTo(binX + binW - 4, wy);
-      ctx.stroke();
-    }
+    ctx.strokeRect(x, y, w, h);
 
-    // Colored guild banner stripe & engraved plaque on the chute body
-    ctx.fillStyle = badgeColor;
-    ctx.fillRect(bodyX + 16, y + 20, 128, 10);
-
-    ctx.fillStyle = "rgba(20, 13, 8, 0.85)";
-    drawRoundedRect(ctx, bodyX + 16, y + 36, 128, 48, 5);
-    ctx.fill();
-    ctx.strokeStyle = accentColor;
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-
-    ctx.fillStyle = accentColor;
-    ctx.font = "bold 14px Georgia, serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(title, bodyX + 80, y + 52);
-
-    ctx.fillStyle = PALETTE.parchment;
-    ctx.font = "11px Georgia, serif";
-    ctx.fillText(subtitle, bodyX + 80, y + 70);
-
-    // Corner brass rivets on the chute housing
-    drawRivet(ctx, bodyX + 8, y + 14, 3);
-    drawRivet(ctx, bodyX + 8, y + height - 14, 3);
-    drawRivet(ctx, bodyX + bodyW - 54, y + 14, 3);
-    drawRivet(ctx, bodyX + bodyW - 54, y + height - 14, 3);
-
-    ctx.restore();
-  }
-
-  // --------------------------------------------------------------------------
-  // 5. Central Two-Node Caliper
-  // --------------------------------------------------------------------------
-
-  /**
-   * Draws the precision two-node shuttle-weft caliper mounted in the center
-   * between the two conveyor lines.
-   * @param {CanvasRenderingContext2D} ctx
-   */
-  function drawCaliper(ctx) {
-    const { x, y, currentGap } = state.caliper;
-    const halfGap = currentGap / 2;
-
-    const topNodeY = y - halfGap;
-    const botNodeY = y + halfGap;
-
-    ctx.save();
-
-    // Central iron mounting gantry spanning behind the caliper
-    ctx.fillStyle = PALETTE.ironDark;
-    ctx.fillRect(x - 16, 248, 32, 288);
-    ctx.strokeStyle = PALETTE.ironLight;
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(x - 16, 248, 32, 288);
-
-    // Backplate housing framing the caliper inspection zone
-    ctx.fillStyle = "rgba(22, 15, 10, 0.88)";
-    drawRoundedRect(ctx, x - 92, y - 86, 184, 172, 14);
-    ctx.fill();
-    ctx.strokeStyle = PALETTE.brassDark;
-    ctx.lineWidth = 2.5;
-    ctx.stroke();
-
-    // Corner rivets on the inspection housing
-    drawRivet(ctx, x - 80, y - 74, 3.5);
-    drawRivet(ctx, x + 80, y - 74, 3.5);
-    drawRivet(ctx, x - 80, y + 74, 3.5);
-    drawRivet(ctx, x + 80, y + 74, 3.5);
-
-    // Vertical graduated brass vernier scale bar
-    const scaleGrad = ctx.createLinearGradient(x - 8, y, x + 8, y);
-    scaleGrad.addColorStop(0, PALETTE.brassDark);
-    scaleGrad.addColorStop(0.5, PALETTE.brassBright);
-    scaleGrad.addColorStop(1, PALETTE.brassDark);
-    ctx.fillStyle = scaleGrad;
-    ctx.fillRect(x - 7, y - 68, 14, 136);
-
-    // Precision scale tick marks along the brass beam
-    ctx.strokeStyle = "#2d1d06";
+    ctx.strokeStyle = "rgba(20, 10, 4, 0.24)";
     ctx.lineWidth = 1;
-    for (let ty = y - 60; ty <= y + 60; ty += 8) {
-      const tickLen = (ty - y) % 16 === 0 ? 11 : 6;
-      ctx.beginPath();
-      ctx.moveTo(x - 7, ty);
-      ctx.lineTo(x - 7 + tickLen, ty);
-      ctx.stroke();
+    if (vertical) {
+      for (let gx = x + 5; gx < x + w - 4; gx += 6) {
+        ctx.beginPath();
+        ctx.moveTo(gx, y + 4);
+        ctx.lineTo(gx, y + h - 4);
+        ctx.stroke();
+      }
+    } else {
+      for (let gy = y + 6; gy < y + h - 4; gy += 8) {
+        ctx.beginPath();
+        ctx.moveTo(x + 4, gy);
+        ctx.lineTo(x + w - 4, gy);
+        ctx.stroke();
+      }
     }
+  }
 
-    // Illuminated measurement span indicator between the two caliper nodes
-    ctx.strokeStyle = "rgba(241, 206, 116, 0.45)";
-    ctx.setLineDash([4, 4]);
-    ctx.lineWidth = 1.5;
+  function drawTimberBrace(ctx, x1, y1, x2, y2) {
+    ctx.save();
+    ctx.strokeStyle = PALETTE.beamMid;
+    ctx.lineWidth = 16;
     ctx.beginPath();
-    ctx.moveTo(x - 42, topNodeY);
-    ctx.lineTo(x - 42, botNodeY);
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
     ctx.stroke();
-    ctx.setLineDash([]);
 
-    // Draw Upper Caliper Jaw + Node 1
-    drawCaliperJawAndNode(ctx, x, topNodeY, -1, "N1");
-
-    // Draw Lower Caliper Jaw + Node 2
-    drawCaliperJawAndNode(ctx, x, botNodeY, 1, "N2");
-
-    // Small engraved label at bottom of the caliper housing
-    ctx.fillStyle = PALETTE.brassBright;
-    ctx.font = "bold 10px Georgia, serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText("TWO-NODE CALIPER", x, y + 74);
-
+    ctx.strokeStyle = "rgba(0, 0, 0, 0.45)";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    drawRivet(ctx, (x1 + x2) / 2, (y1 + y2) / 2, 3);
     ctx.restore();
   }
 
-  /**
-   * Renders one sliding brass carriage, curved steel measuring jaw, and tactile node.
-   * @param {CanvasRenderingContext2D} ctx
-   * @param {number} cx - Center X of caliper beam
-   * @param {number} ny - Current Y coordinate of this node
-   * @param {number} dir - -1 for upper jaw, +1 for lower jaw
-   * @param {string} tag - Node identifier label
-   */
-  function drawCaliperJawAndNode(ctx, cx, ny, dir, tag) {
+  function drawSpokedWheel(ctx, cx, cy, r, angle, rimColor) {
     ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(angle);
 
-    // Curved steel measuring jaw extending left from the carriage
+    ctx.strokeStyle = rimColor;
+    ctx.lineWidth = 5;
     ctx.beginPath();
-    ctx.moveTo(cx - 10, ny - 6 * dir);
-    ctx.lineTo(cx - 58, ny - 6 * dir);
-    ctx.quadraticCurveTo(cx - 70, ny - 6 * dir, cx - 64, ny + 8 * dir);
-    ctx.lineTo(cx - 48, ny + 4 * dir);
-    ctx.lineTo(cx - 10, ny + 6 * dir);
-    ctx.closePath();
-
-    const steelGrad = ctx.createLinearGradient(cx - 66, ny - 8, cx - 10, ny + 8);
-    steelGrad.addColorStop(0, "#adb6c2");
-    steelGrad.addColorStop(0.5, "#747d8a");
-    steelGrad.addColorStop(1, "#414750");
-    ctx.fillStyle = steelGrad;
-    ctx.fill();
-    ctx.strokeStyle = "#191c20";
-    ctx.lineWidth = 1.5;
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Sliding brass collar clamped around the vertical scale
+    ctx.lineWidth = 3;
+    for (let i = 0; i < 6; i++) {
+      const a = (i * Math.PI) / 3;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(Math.cos(a) * (r - 2), Math.sin(a) * (r - 2));
+      ctx.stroke();
+    }
+
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.22, 0, Math.PI * 2);
     ctx.fillStyle = PALETTE.brassMid;
-    drawRoundedRect(ctx, cx - 16, ny - 10, 32, 20, 4);
     ctx.fill();
-    ctx.strokeStyle = "#3a2709";
+    ctx.restore();
+  }
+
+  function drawGear(ctx, cx, cy, radius, teeth, angle, color) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(angle);
+    ctx.fillStyle = color;
+    ctx.strokeStyle = "#2b1b06";
     ctx.lineWidth = 1.5;
-    ctx.stroke();
-
-    // Extending brass arm to the right-side control node
-    ctx.fillStyle = PALETTE.brassDark;
-    ctx.fillRect(cx + 16, ny - 4, 24, 8);
-
-    // Primary circular Node knob (with warm amber glow halo)
-    const nodeX = cx + 44;
-    const glow = ctx.createRadialGradient(nodeX, ny, 2, nodeX, ny, 24);
-    glow.addColorStop(0, "rgba(243, 210, 122, 0.48)");
-    glow.addColorStop(1, "rgba(243, 210, 122, 0)");
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(nodeX, ny, 24, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Knurled brass node disc
-    const knobGrad = ctx.createRadialGradient(nodeX - 4, ny - 4, 2, nodeX, ny, 15);
-    knobGrad.addColorStop(0, PALETTE.brassBright);
-    knobGrad.addColorStop(0.65, PALETTE.brassMid);
-    knobGrad.addColorStop(1, PALETTE.brassDark);
 
     ctx.beginPath();
-    ctx.arc(nodeX, ny, 14, 0, Math.PI * 2);
-    ctx.fillStyle = knobGrad;
+    for (let i = 0; i < teeth * 2; i++) {
+      const r = i % 2 === 0 ? radius + 4 : radius - 2;
+      const a = (i * Math.PI) / teeth;
+      const px = Math.cos(a) * r;
+      const py = Math.sin(a) * r;
+      if (i === 0) {
+        ctx.moveTo(px, py);
+      } else {
+        ctx.lineTo(px, py);
+      }
+    }
+    ctx.closePath();
     ctx.fill();
-    ctx.strokeStyle = "#2f1e06";
-    ctx.lineWidth = 2;
     ctx.stroke();
 
-    // Node tag text
-    ctx.fillStyle = "#241605";
-    ctx.font = "bold 9px Georgia, serif";
+    ctx.beginPath();
+    ctx.arc(0, 0, radius * 0.36, 0, Math.PI * 2);
+    ctx.fillStyle = PALETTE.ironDark;
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawLabelPlaque(ctx, x, y, w, h, title, fontSize, subtitle, titleColor) {
+    ctx.save();
+    drawRoundedRect(ctx, x, y, w, h, 4);
+    ctx.fillStyle = "rgba(18, 11, 7, 0.9)";
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.brassDark;
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    ctx.fillStyle = titleColor || PALETTE.brassBright;
+    ctx.font = `bold ${fontSize}px Georgia, serif`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(tag, nodeX, ny + 0.5);
 
-    ctx.restore();
-  }
-
-  // --------------------------------------------------------------------------
-  // 6. Warm Workshop Lighting, Dust Motes & Title Plaque
-  // --------------------------------------------------------------------------
-
-  /**
-   * Draws two hanging brass pendant lamps and soft warm overhead light cones.
-   * @param {CanvasRenderingContext2D} ctx
-   */
-  function drawHangingLampsAndLighting(ctx) {
-    const lampPositions = [295, 905];
-    const flicker = 0.94 + Math.sin(state.elapsedTime * 3.1) * 0.04;
-
-    ctx.save();
-
-    for (const lx of lampPositions) {
-      // Soft radial ambient glow illuminating the workshop below
-      const coneGrad = ctx.createRadialGradient(lx, 96, 12, lx, 330, 390);
-      coneGrad.addColorStop(0, `rgba(255, 206, 118, ${0.26 * flicker})`);
-      coneGrad.addColorStop(0.45, `rgba(235, 160, 72, ${0.1 * flicker})`);
-      coneGrad.addColorStop(1, "rgba(235, 160, 72, 0)");
-
-      ctx.fillStyle = coneGrad;
-      ctx.beginPath();
-      ctx.moveTo(lx - 28, 86);
-      ctx.lineTo(lx + 28, 86);
-      ctx.lineTo(lx + 290, 590);
-      ctx.lineTo(lx - 290, 590);
-      ctx.closePath();
-      ctx.fill();
-
-      // Iron suspension chain from ceiling beam
-      ctx.strokeStyle = PALETTE.ironLight;
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(lx, 44);
-      ctx.lineTo(lx, 74);
-      ctx.stroke();
-
-      // Glowing lantern bulb
-      ctx.beginPath();
-      ctx.arc(lx, 90, 10, 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(255, 232, 168, ${0.95 * flicker})`;
-      ctx.fill();
-
-      // Brass/copper conical lamp shade
-      ctx.beginPath();
-      ctx.moveTo(lx - 30, 88);
-      ctx.lineTo(lx - 10, 72);
-      ctx.lineTo(lx + 10, 72);
-      ctx.lineTo(lx + 30, 88);
-      ctx.closePath();
-      ctx.fillStyle = PALETTE.copperMid;
-      ctx.fill();
-      ctx.strokeStyle = PALETTE.brassBright;
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-    }
-
-    // Subtle warm edge vignette to focus attention on the sorting bench
-    const vignette = ctx.createRadialGradient(
-      CANVAS_WIDTH / 2,
-      CANVAS_HEIGHT / 2,
-      260,
-      CANVAS_WIDTH / 2,
-      CANVAS_HEIGHT / 2,
-      740
-    );
-    vignette.addColorStop(0, "rgba(0, 0, 0, 0)");
-    vignette.addColorStop(1, "rgba(10, 6, 3, 0.42)");
-    ctx.fillStyle = vignette;
-    ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
-
-    ctx.restore();
-  }
-
-  /**
-   * Renders warm floating workshop dust and textile fibers.
-   * @param {CanvasRenderingContext2D} ctx
-   */
-  function drawDustMotes(ctx) {
-    ctx.save();
-    for (const mote of state.dustMotes) {
-      ctx.fillStyle = `rgba(255, 224, 165, ${mote.alpha})`;
-      ctx.beginPath();
-      ctx.arc(mote.x, mote.y, mote.radius, 0, Math.PI * 2);
-      ctx.fill();
+    if (subtitle) {
+      ctx.fillText(title, x + w / 2, y + h * 0.36);
+      ctx.fillStyle = PALETTE.parchment;
+      ctx.font = `${Math.max(8, fontSize - 1.5)}px Georgia, serif`;
+      ctx.fillText(subtitle, x + w / 2, y + h * 0.72);
+    } else {
+      ctx.fillText(title, x + w / 2, y + h / 2 + 0.5);
     }
     ctx.restore();
   }
 
-  /**
-   * Draws an engraved oak-and-brass "LOOM CALIPER" plaque on the top beam.
-   * @param {CanvasRenderingContext2D} ctx
-   */
-  function drawTitlePlaque(ctx) {
-    const plaqueW = 284;
-    const plaqueH = 38;
-    const plaqueX = (CANVAS_WIDTH - plaqueW) / 2;
-    const plaqueY = 12;
-
-    ctx.save();
-
-    drawRoundedRect(ctx, plaqueX, plaqueY, plaqueW, plaqueH, 6);
-    ctx.fillStyle = "#21140b";
+  function drawRivet(ctx, cx, cy, radius) {
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.fillStyle = PALETTE.brassMid;
     ctx.fill();
-    ctx.strokeStyle = PALETTE.brassMid;
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = "#2b1c08";
+    ctx.lineWidth = 1;
     ctx.stroke();
-
-    drawRivet(ctx, plaqueX + 12, plaqueY + plaqueH / 2, 2.5);
-    drawRivet(ctx, plaqueX + plaqueW - 12, plaqueY + plaqueH / 2, 2.5);
-
-    ctx.fillStyle = PALETTE.brassBright;
-    ctx.font = "bold 20px Georgia, serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText("LOOM CALIPER", CANVAS_WIDTH / 2, plaqueY + plaqueH / 2 + 1);
-
-    ctx.restore();
   }
 
-  // --------------------------------------------------------------------------
-  // Shared Canvas Drawing Helpers
-  // --------------------------------------------------------------------------
+  function traceArchPath(ctx, x, y, w, h, r) {
+    const archRadius = Math.min(r, w / 2);
+    ctx.beginPath();
+    ctx.moveTo(x, y + h);
+    ctx.lineTo(x, y + archRadius);
+    ctx.arc(x + archRadius, y + archRadius, archRadius, Math.PI, Math.PI * 1.5);
+    ctx.lineTo(x + w - archRadius, y);
+    ctx.arc(x + w - archRadius, y + archRadius, archRadius, Math.PI * 1.5, 0);
+    ctx.lineTo(x + w, y + h);
+    ctx.closePath();
+  }
 
-  /**
-   * Traces a rounded rectangle path without filling or stroking.
-   */
   function drawRoundedRect(ctx, x, y, width, height, radius) {
     const r = Math.min(radius, width / 2, height / 2);
     ctx.beginPath();
@@ -1051,53 +2069,11 @@
     ctx.closePath();
   }
 
-  /**
-   * Draws a metallic brass rivet or bolt head.
-   */
-  function drawRivet(ctx, cx, cy, radius) {
-    ctx.beginPath();
-    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-    ctx.fillStyle = PALETTE.brassMid;
-    ctx.fill();
-    ctx.strokeStyle = "#2b1c08";
-    ctx.lineWidth = 1;
-    ctx.stroke();
+  function clamp(val, min, max) {
+    return Math.max(min, Math.min(max, val));
   }
 
-  /**
-   * Draws a simple toothed brass gear for the loom tension mechanism.
-   */
-  function drawBrassGear(ctx, cx, cy, radius, teeth) {
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.fillStyle = PALETTE.brassMid;
-    ctx.strokeStyle = "#3a2608";
-    ctx.lineWidth = 1.5;
-
-    ctx.beginPath();
-    for (let i = 0; i < teeth * 2; i++) {
-      const r = i % 2 === 0 ? radius + 3 : radius - 2;
-      const angle = (i * Math.PI) / teeth;
-      const px = Math.cos(angle) * r;
-      const py = Math.sin(angle) * r;
-      if (i === 0) {
-        ctx.moveTo(px, py);
-      } else {
-        ctx.lineTo(px, py);
-      }
-    }
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.arc(0, 0, radius * 0.35, 0, Math.PI * 2);
-    ctx.fillStyle = PALETTE.ironDark;
-    ctx.fill();
-    ctx.restore();
-  }
-
-  // Boot the application once the DOM is ready
+  // Boot once DOM is ready
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", init);
   } else {
