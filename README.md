@@ -46,6 +46,10 @@ Loom Caliper/
 - **Feed Brake (`B` / `[B] HOLD FEED` lever)** lets players halt the incoming belt cleanly before incoming warp threads.
 - **Anti-Pass-Through & Single-Count Recovery**: collided parts halt at impact, flash sparks and penalty feedback (`-50` / `-60` pts), increment the live HUD `Collisions` counter once per incident, and tumble out cleanly without blocking the queue.
 
+### Sound Effects & Animations (Phase 17)
+- Zero-dependency **Web Audio API** sound synthesizer + procedural weaving-loft background music (starts strictly after first user interaction and respects **Sound ON/OFF** toggles immediately): button clicks, part workshop arrival, PASS chime, FAIL tone, ACCEPTED/REJECTED chute sounds, collision crash, and victory/retry fanfares.
+- Smooth `requestAnimationFrame` delta-timed canvas & CSS animations: belt weave bobbing, exponential caliper jaw easing, chute catch bounce & burst badges, warp shuttle shimmer trails, PASS/FAIL pulse rings, menu button hover sheen/stagger transitions, and level victory / Master Weaver confetti & shimmer effects.
+
 ## How to Run Locally
 
 1. **Direct Browser Open**:

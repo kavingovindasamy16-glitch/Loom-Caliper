@@ -1,23 +1,16 @@
 /**
  * ============================================================================
- * Loom Caliper - Phase 2..16: Workshop, Menu, HUD, Caliper & Collisions
+ * Loom Caliper - Phase 2..17: Complete Workshop, Audio & Animations
  * ============================================================================
  * Single-screen 1200x700 Canvas environment featuring:
  *  - Phase 3 Main Menu with Level Selection, How to Play, Settings & Sound
  *  - Phase 4..9 Live Game HUD, Resource Supply, Measurement Detection & Chutes
  *  - Phase 5 Horizontal Two-Jaw Shuttle-Weft Caliper
- *  - Phase 10 Level 1: Beginner Weaver (15 parts, 80% accuracy, Easy, No Hazards)
- *  - Phase 11 Level 2: Thread Pressure (20 parts, 85% accuracy, Medium)
- *  - Phase 12 Level 3: Precision Workshop (25 parts, 88% accuracy, Hard)
- *  - Phase 13 Level 4: Tangled Loom Emergency (30 parts, 90% accuracy, Very
- *    Hard, 4 multi-pattern warp threads with nearby hazard warnings)
- *  - Phase 14 Level 5: Master Weaver Challenge (40 parts, 92% accuracy, Expert,
- *    all warp hazards, 3 categories, 0.5 mm widths & progressive surge)
- *  - Phase 15 Level Progression & Unlock System: sequential 1–5 unlocking,
- *    localStorage persistence, per-level Best Score & Best Accuracy, Reset
- *    Progress with confirmation, and Victory Next Level navigation
- *  - Phase 16 Unified Collision & Failure System: incoming & exit warp thread
- *    detection, workshop obstacles, pass-through prevention, warnings & recovery
+ *  - Phase 10–14 Five Levels (Beginner Weaver through Master Weaver Challenge)
+ *  - Phase 15 Level Progression & Unlock System with localStorage persistence
+ *  - Phase 16 Unified Collision & Failure System across all 5 levels
+ *  - Phase 17 Web Audio SFX & Background Workshop Music + Smooth Measurement,
+ *    Conveyor, Chute, Thread, Menu & Level Completion Animations
  *  - Wooden workshop walls, perspective planked floor, warm industrial lighting,
  *    decorative tapestry banners, textile threads, and mechanical drive systems
  *  - Left Side: Incoming parts entry hopper, incoming conveyor & animated rollers
@@ -287,6 +280,16 @@
       toleranceOverrideMm: null, // null = use active shift default tolerance
     },
     audioCtx: null,
+    musicState: {
+      userInteracted: false,
+      step: 0,
+      timer: 0,
+    },
+    effects: {
+      rings: [],
+      particles: [],
+      celebrateTimer: 0,
+    },
     ui: {},
 
     // Phase 4..10: Live gameplay metrics, stage flow & detection binding
@@ -1138,6 +1141,9 @@
     state.hazards.sparks = [];
     state.hazards.threads = buildHazardThreads(shift);
     state.hazards.obstacles = buildWorkshopObstacles(shift);
+    state.effects.rings = [];
+    state.effects.particles = [];
+    state.effects.celebrateTimer = 0;
 
     state.caliper.currentWidthMm = CALIPER_CFG.defaultWidthMm;
     state.caliper.targetWidthMm = CALIPER_CFG.defaultWidthMm;
@@ -1330,14 +1336,18 @@
         state.ui.resultMessage.textContent =
           `Grand mastery! You conquered all ${totalSupply} expert weave parts across every warp hazard at ${accuracy}% accuracy (${acceptedCount} accepted, required: ${shift.requiredAccuracy}%).`;
         state.ui.btnResultRetry.textContent = "Replay Challenge";
+        playWorkshopSound("masterVictory");
       } else {
         state.ui.resultBadge.textContent = `${shift.tag} COMPLETE \u2022 VICTORY!`;
         state.ui.resultHeading.textContent = `${shift.name} Passed`;
         state.ui.resultMessage.textContent =
           `Splendid weaving! You processed all ${totalSupply} parts with ${accuracy}% accuracy (required: ${shift.requiredAccuracy}%).${unlockNote}`;
         state.ui.btnResultRetry.textContent = "Play Again";
+        playWorkshopSound("victory");
       }
-      playWorkshopSound("start");
+      state.effects.celebrateTimer = isMasterVictory ? 3.2 : 2.0;
+      emitPulseRing(CALIPER_CFG.centerX, CALIPER_CFG.centerY, "#ffe394", 95);
+      emitParticles(CALIPER_CFG.centerX, CALIPER_CFG.centerY, "#ffe394", 16, "VICTORY!");
     } else {
       state.ui.resultBadge.textContent =
         reason === "timeout"
@@ -1352,7 +1362,7 @@
           ? `Time ran out with ${partsProcessed} of ${totalSupply} parts processed (${accuracy}% accuracy). Retry to complete all ${totalSupply} parts at ${shift.requiredAccuracy}%+ accuracy.`
           : `You reached ${accuracy}% accuracy (${acceptedCount} of ${totalSupply} accepted). Reach at least ${shift.requiredAccuracy}% accuracy to pass ${shift.name}.`;
       state.ui.btnResultRetry.textContent = `Retry Level ${shift.id}`;
-      playWorkshopSound("latch");
+      playWorkshopSound("levelFail");
     }
 
     state.ui.resultScore.textContent = String(score);
@@ -1376,7 +1386,21 @@
 
   function toggleSound() {
     state.settings.soundEnabled = !state.settings.soundEnabled;
+    state.musicState.userInteracted = true;
     syncSettingsUI();
+
+    if (state.audioCtx) {
+      try {
+        if (state.settings.soundEnabled && state.audioCtx.state === "suspended") {
+          state.audioCtx.resume();
+        } else if (!state.settings.soundEnabled && state.audioCtx.state === "running") {
+          state.audioCtx.suspend();
+        }
+      } catch (_) {
+        // Ignore browser audio state transitions
+      }
+    }
+
     if (state.settings.soundEnabled) {
       playWorkshopSound("click");
     }
@@ -1416,18 +1440,28 @@
     state.ui.controlsHint.hidden = !hintsOn;
   }
 
-  /**
-   * Synthesizes crisp mechanical brass/wood UI feedback using Web Audio API.
-   * @param {"click"|"start"|"latch"} kind
-   */
-  function playWorkshopSound(kind) {
-    if (!state.settings.soundEnabled) {
-      return;
+  // --------------------------------------------------------------------------
+  // Phase 17: Web Audio SFX, Workshop Background Music & Effect Helpers
+  // --------------------------------------------------------------------------
+
+  const WORKSHOP_MELODY = [
+    293.66, 0, 349.23, 440.0,
+    392.0, 0, 329.63, 293.66,
+    261.63, 0, 329.63, 392.0,
+    349.23, 329.63, 293.66, 220.0,
+  ];
+
+  function ensureAudioContext(fromGesture = false) {
+    if (fromGesture) {
+      state.musicState.userInteracted = true;
+    }
+    if (!state.settings.soundEnabled || !state.musicState.userInteracted) {
+      return null;
     }
 
     const AudioContextClass = window.AudioContext || window.webkitAudioContext;
     if (!AudioContextClass) {
-      return;
+      return null;
     }
 
     try {
@@ -1437,49 +1471,190 @@
       if (state.audioCtx.state === "suspended") {
         state.audioCtx.resume();
       }
+      return state.audioCtx;
+    } catch (_) {
+      return null;
+    }
+  }
 
-      const now = state.audioCtx.currentTime;
-      const osc = state.audioCtx.createOscillator();
-      const gain = state.audioCtx.createGain();
+  function unlockWorkshopAudio() {
+    ensureAudioContext(true);
+  }
 
-      osc.connect(gain);
-      gain.connect(state.audioCtx.destination);
+  function scheduleTone(ctx, freqStart, freqEnd, delay, duration, type, volume) {
+    const startAt = ctx.currentTime + delay;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(Math.max(40, freqStart), startAt);
+    if (freqEnd && freqEnd !== freqStart) {
+      osc.frequency.exponentialRampToValueAtTime(Math.max(40, freqEnd), startAt + duration);
+    }
 
+    gain.gain.setValueAtTime(0.0001, startAt);
+    gain.gain.linearRampToValueAtTime(volume, startAt + Math.min(0.015, duration * 0.25));
+    gain.gain.exponentialRampToValueAtTime(0.0008, startAt + duration);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(startAt);
+    osc.stop(startAt + duration + 0.02);
+  }
+
+  /**
+   * Advances gentle procedural workshop harp/loom music only after user interaction.
+   */
+  function tickWorkshopMusic(dt) {
+    if (
+      !state.settings.soundEnabled ||
+      !state.musicState.userInteracted ||
+      document.hidden
+    ) {
+      return;
+    }
+
+    const ctx = ensureAudioContext(false);
+    if (!ctx || ctx.state !== "running") {
+      return;
+    }
+
+    state.musicState.timer += dt;
+    const stepInterval = 0.32;
+    if (state.musicState.timer < stepInterval) {
+      return;
+    }
+    state.musicState.timer -= stepInterval;
+
+    const stepIdx = state.musicState.step % WORKSHOP_MELODY.length;
+    const noteHz = WORKSHOP_MELODY[stepIdx];
+    const inGameplay = state.screen === "playing" && !state.gameplay.paused;
+    const melodyVol = inGameplay ? 0.024 : 0.016;
+
+    if (noteHz > 0) {
+      scheduleTone(ctx, noteHz, noteHz * 0.996, 0, 0.24, "triangle", melodyVol);
+    }
+    // Subtle wooden loom shuttle beat every 4 steps
+    if (stepIdx % 4 === 0) {
+      const bassHz = stepIdx % 8 === 0 ? 146.83 : 110.0;
+      scheduleTone(ctx, bassHz, bassHz * 0.92, 0, 0.22, "sine", melodyVol * 0.85);
+    }
+
+    state.musicState.step = (state.musicState.step + 1) % WORKSHOP_MELODY.length;
+  }
+
+  /**
+   * Synthesizes crisp mechanical & musical Web Audio feedback without external files.
+   */
+  function playWorkshopSound(kind) {
+    const ctx = ensureAudioContext(true);
+    if (!ctx) {
+      return;
+    }
+
+    try {
       if (kind === "start") {
-        osc.type = "triangle";
-        osc.frequency.setValueAtTime(260, now);
-        osc.frequency.exponentialRampToValueAtTime(520, now + 0.14);
-        gain.gain.setValueAtTime(0.09, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
-        osc.start(now);
-        osc.stop(now + 0.19);
+        scheduleTone(ctx, 260, 520, 0, 0.17, "triangle", 0.08);
+      } else if (kind === "partEnter") {
+        scheduleTone(ctx, 210, 290, 0, 0.09, "triangle", 0.045);
+      } else if (kind === "pass") {
+        scheduleTone(ctx, 440, 440, 0, 0.12, "triangle", 0.075);
+        scheduleTone(ctx, 659.25, 659.25, 0.055, 0.18, "triangle", 0.07);
+      } else if (kind === "fail") {
+        scheduleTone(ctx, 245, 165, 0, 0.14, "sawtooth", 0.045);
+        scheduleTone(ctx, 185, 125, 0.07, 0.15, "triangle", 0.055);
+      } else if (kind === "acceptChute") {
+        scheduleTone(ctx, 587.33, 880, 0, 0.19, "triangle", 0.075);
+      } else if (kind === "rejectChute") {
+        scheduleTone(ctx, 155, 84, 0, 0.14, "triangle", 0.065);
+      } else if (kind === "victory" || kind === "masterVictory") {
+        const notes =
+          kind === "masterVictory"
+            ? [392.0, 493.88, 587.33, 783.99, 987.77, 1174.66]
+            : [392.0, 493.88, 587.33, 783.99];
+        notes.forEach((hz, idx) => {
+          scheduleTone(ctx, hz, hz, idx * 0.075, 0.24, "triangle", 0.075);
+        });
+      } else if (kind === "levelFail") {
+        [329.63, 293.66, 220.0].forEach((hz, idx) => {
+          scheduleTone(ctx, hz, hz * 0.96, idx * 0.1, 0.2, "triangle", 0.06);
+        });
       } else if (kind === "collision") {
-        osc.type = "sawtooth";
-        osc.frequency.setValueAtTime(165, now);
-        osc.frequency.exponentialRampToValueAtTime(62, now + 0.16);
-        gain.gain.setValueAtTime(0.08, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
-        osc.start(now);
-        osc.stop(now + 0.19);
+        scheduleTone(ctx, 165, 62, 0, 0.17, "sawtooth", 0.08);
       } else if (kind === "latch") {
-        osc.type = "square";
-        osc.frequency.setValueAtTime(190, now);
-        osc.frequency.exponentialRampToValueAtTime(115, now + 0.08);
-        gain.gain.setValueAtTime(0.05, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
-        osc.start(now);
-        osc.stop(now + 0.1);
+        scheduleTone(ctx, 190, 115, 0, 0.085, "square", 0.045);
       } else {
-        osc.type = "triangle";
-        osc.frequency.setValueAtTime(420, now);
-        osc.frequency.exponentialRampToValueAtTime(290, now + 0.05);
-        gain.gain.setValueAtTime(0.06, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
-        osc.start(now);
-        osc.stop(now + 0.07);
+        scheduleTone(ctx, 430, 300, 0, 0.055, "triangle", 0.055);
       }
     } catch (_) {
       // Ignore audio errors if blocked by browser autoplay policy
+    }
+  }
+
+  /**
+   * Emits a lightweight expanding pulse ring effect on the workshop canvas.
+   */
+  function emitPulseRing(x, y, color, maxRadius = 56) {
+    if (state.effects.rings.length >= 16) {
+      state.effects.rings.shift();
+    }
+    state.effects.rings.push({
+      x,
+      y,
+      color,
+      radius: 8,
+      maxRadius,
+      life: 0.48,
+      maxLife: 0.48,
+    });
+  }
+
+  /**
+   * Emits lightweight particles & optional floating label badge (capped for 60fps).
+   */
+  function emitParticles(x, y, color, count, label = null) {
+    for (let i = 0; i < count; i++) {
+      if (state.effects.particles.length >= 48) {
+        state.effects.particles.shift();
+      }
+      const angle = (Math.PI * 2 * i) / Math.max(1, count) + (Math.random() - 0.5) * 0.4;
+      const speed = 36 + Math.random() * 68;
+      state.effects.particles.push({
+        x,
+        y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 18,
+        radius: 2 + Math.random() * 2.2,
+        color,
+        life: 0.52 + Math.random() * 0.25,
+        maxLife: 0.72,
+        text: i === 0 ? label : null,
+      });
+    }
+  }
+
+  function updateEffects(dt) {
+    for (const ring of state.effects.rings) {
+      ring.life -= dt;
+      const t = 1 - Math.max(0, ring.life / ring.maxLife);
+      ring.radius = 8 + (ring.maxRadius - 8) * t;
+    }
+    state.effects.rings = state.effects.rings.filter((r) => r.life > 0);
+
+    for (const pt of state.effects.particles) {
+      pt.life -= dt;
+      pt.vy += 90 * dt;
+      pt.x += pt.vx * dt;
+      pt.y += pt.vy * dt;
+    }
+    state.effects.particles = state.effects.particles.filter((p) => p.life > 0);
+
+    if (state.effects.celebrateTimer > 0) {
+      state.effects.celebrateTimer = Math.max(0, state.effects.celebrateTimer - dt);
+      if (Math.random() < dt * 8) {
+        const cx = 180 + Math.random() * 840;
+        const cy = 180 + Math.random() * 240;
+        emitParticles(cx, cy, Math.random() < 0.5 ? "#ffe394" : "#70e292", 3);
+      }
     }
   }
 
@@ -1489,6 +1664,8 @@
    * @param {HTMLCanvasElement} canvas
    */
   function bindInputEvents(canvas) {
+    window.addEventListener("pointerdown", unlockWorkshopAudio, { passive: true });
+    window.addEventListener("keydown", unlockWorkshopAudio, { passive: true });
     canvas.addEventListener("pointerdown", handlePointerDown);
     window.addEventListener("pointermove", handlePointerMove);
     window.addEventListener("pointerup", handlePointerUp);
@@ -1873,6 +2050,8 @@
     }
 
     state.elapsedTime += dt;
+    tickWorkshopMusic(dt);
+    updateEffects(dt);
     state.beltOffset = (state.beltOffset + BELT_SPEED * speedFactor * dt) % 32;
     state.gearAngle = (state.gearAngle + dt * 0.85 * speedFactor) % (Math.PI * 2);
 
@@ -2029,6 +2208,10 @@
       lockTimer: 0,
       alpha: 1,
     });
+
+    if (state.screen === "playing" && state.gameplay.stage === "active") {
+      playWorkshopSound("partEnter");
+    }
   }
 
   /**
@@ -2732,8 +2915,14 @@
           part.enteredChute = true;
           if (part.exitRoute === "upper") {
             state.chutes.acceptFlash = 1.0;
+            playWorkshopSound("acceptChute");
+            emitPulseRing(1102, 296, "#70e292", 48);
+            emitParticles(1102, 296, "#70e292", 8, "+1 ACCEPTED");
           } else {
             state.chutes.rejectFlash = 1.0;
+            playWorkshopSound("rejectChute");
+            emitPulseRing(946, 474, "#ff8e72", 42);
+            emitParticles(946, 474, "#ff8e72", 6, "REJECTED");
           }
         }
 
@@ -2842,7 +3031,9 @@
         color: "#6ee08e",
         timer: 1.65,
       };
-      playWorkshopSound("start");
+      emitPulseRing(CALIPER_CFG.centerX, CALIPER_CFG.centerY, "#70e292", 68);
+      emitParticles(CALIPER_CFG.centerX, CALIPER_CFG.centerY, "#70e292", 10, "PASS");
+      playWorkshopSound("pass");
     } else {
       const penalty = 40;
       state.gameplay.streak = 0;
@@ -2859,7 +3050,9 @@
         color: "#ff7b6b",
         timer: 1.65,
       };
-      playWorkshopSound("latch");
+      emitPulseRing(CALIPER_CFG.centerX, CALIPER_CFG.centerY, "#ff7b6b", 62);
+      emitParticles(CALIPER_CFG.centerX, CALIPER_CFG.centerY, "#ff7b6b", 8, "FAIL");
+      playWorkshopSound("fail");
     }
 
     part.phase = "exiting";
@@ -2897,6 +3090,7 @@
     drawMovingWarpThreads(ctx);
     drawWorkshopObstacles(ctx);
     drawShuttleWeftCaliper(ctx);
+    drawVisualEffects(ctx);
 
     drawWarmLightingAndAtmosphere(ctx);
     drawWorkshopTitlePlaque(ctx);
@@ -4339,8 +4533,12 @@
     const isAccepted = variant === "accepted";
     const basketH = 64;
     const neckH = height - basketH;
+    const catchBounceY = flash > 0 ? Math.sin(flash * Math.PI) * 3 : 0;
 
     ctx.save();
+    if (catchBounceY !== 0) {
+      ctx.translate(0, catchBounceY);
+    }
 
     // 1. Flared Hopper Mouth (distinct silhouettes & finishes)
     ctx.beginPath();
@@ -4639,6 +4837,25 @@
         ctx.fill();
       }
 
+      // Subtle shimmering vertical trail on moving warp shuttle
+      const trailWave = computeThreadWave(
+        thread.pattern,
+        Math.max(0, state.hazards.waveTime - 0.08),
+        thread.speed,
+        thread.phase
+      );
+      const trailY = thread.minY + trailWave * (thread.maxY - thread.minY);
+      ctx.fillStyle = isDangerous
+        ? "rgba(255, 118, 98, 0.25)"
+        : "rgba(243, 207, 114, 0.2)";
+      ctx.beginPath();
+      ctx.moveTo(x, trailY - 12);
+      ctx.lineTo(x + 7, trailY);
+      ctx.lineTo(x, trailY + 12);
+      ctx.lineTo(x - 7, trailY);
+      ctx.closePath();
+      ctx.fill();
+
       // Moving brass-and-crimson warp snag shuttle
       ctx.beginPath();
       ctx.moveTo(x, hazardY - 16);
@@ -4864,7 +5081,11 @@
     const x = part.leftX;
     const w = part.widthPx;
     const h = part.heightPx;
-    const cy = part.y;
+    const beltBob =
+      part.phase === "incoming" && !state.parts.incomingBeltStopped
+        ? Math.sin(state.elapsedTime * 8 + part.id) * 0.75
+        : 0;
+    const cy = part.y + beltBob;
     const top = cy - h / 2;
 
     ctx.save();
@@ -5015,6 +5236,48 @@
           ? "#6ee08e"
           : part.categoryColor || PALETTE.brassBright;
       ctx.fillText(tagText, x + w / 2, top - 4.5);
+    }
+
+    ctx.restore();
+  }
+
+  /**
+   * Phase 17: Renders lightweight pulse rings, particle sparks, and floating badges.
+   */
+  function drawVisualEffects(ctx) {
+    if (
+      state.effects.rings.length === 0 &&
+      state.effects.particles.length === 0
+    ) {
+      return;
+    }
+
+    ctx.save();
+
+    for (const ring of state.effects.rings) {
+      const alpha = clamp(ring.life / ring.maxLife, 0, 1);
+      ctx.strokeStyle = ring.color;
+      ctx.globalAlpha = alpha * 0.85;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(ring.x, ring.y, ring.radius, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    for (const pt of state.effects.particles) {
+      const alpha = clamp(pt.life / pt.maxLife, 0, 1);
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = pt.color;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, pt.radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (pt.text) {
+        ctx.font = "bold 10px Georgia, serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "bottom";
+        ctx.fillText(pt.text, pt.x, pt.y - 6);
+      }
     }
 
     ctx.restore();
