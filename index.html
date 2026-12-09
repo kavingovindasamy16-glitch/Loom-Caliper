@@ -43,7 +43,7 @@
 
           <div class="hud-stat">
             <span class="hud-label">Supply</span>
-            <span class="hud-value hud-supply" id="hudSupply">16 / 16</span>
+            <span class="hud-value hud-supply" id="hudSupply">15 / 15</span>
           </div>
 
           <div class="hud-stat">
@@ -64,7 +64,7 @@
           <div class="hud-stat hud-stat-progress">
             <div class="hud-progress-head">
               <span class="hud-label">Target</span>
-              <span class="hud-value" id="hudTargetText">0 / 12</span>
+              <span class="hud-value" id="hudTargetText">0 / 12 (80%)</span>
             </div>
             <div class="hud-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="hudTargetBarWrap">
               <div class="hud-progress-fill" id="hudTargetBar"></div>
@@ -104,6 +104,78 @@
         </div>
       </section>
 
+      <!-- Phase 10: Level 1 Introduction Screen -->
+      <section class="stage-overlay" id="levelIntroOverlay" role="dialog" aria-modal="true" aria-labelledby="introHeading" hidden>
+        <div class="stage-card">
+          <span class="crest-emblem" id="introMetaTag">LEVEL 1 &bull; EASY DIFFICULTY &bull; HAZARDS: NONE</span>
+          <h2 id="introHeading">Beginner Weaver</h2>
+          <p class="stage-lead">
+            Welcome to the guild sorting bench! Measure each incoming textile part accurately and route it to the proper chute.
+          </p>
+
+          <div class="stage-specs">
+            <div class="spec-box">
+              <span>Parts Supply</span>
+              <strong>15 Parts</strong>
+            </div>
+            <div class="spec-box">
+              <span>Required Accuracy</span>
+              <strong>80% (12+ Accepted)</strong>
+            </div>
+            <div class="spec-box">
+              <span>Difficulty &amp; Hazards</span>
+              <strong>Easy &bull; None</strong>
+            </div>
+          </div>
+
+          <ol class="intro-steps">
+            <li>Parts enter from the left conveyor and pause inside the central caliper jaws.</li>
+            <li>Adjust jaw <strong>N2</strong> using <strong>&larr; / &rarr;</strong>, mouse drag, or scroll wheel until inside the green tolerance band.</li>
+            <li>Hold inside tolerance or press <strong>Enter</strong> (click <strong>Measure</strong>) to send PASS parts to <strong>ACCEPTED</strong> and FAIL parts to <strong>REJECTED</strong>.</li>
+          </ol>
+
+          <div class="stage-actions">
+            <button type="button" class="menu-btn" id="btnIntroMenu">Main Menu</button>
+            <button type="button" class="menu-btn menu-btn-primary" id="btnBeginLevel">Start Level 1</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Phase 10: Level Complete / Victory & Retry Screen -->
+      <section class="stage-overlay" id="levelResultOverlay" role="dialog" aria-modal="true" aria-labelledby="resultHeading" hidden>
+        <div class="stage-card result-card" id="resultCard">
+          <span class="crest-emblem" id="resultBadge">LEVEL 1 COMPLETE</span>
+          <h2 id="resultHeading">Victory!</h2>
+          <p class="stage-lead" id="resultMessage">
+            You completed Beginner Weaver with at least 80% accuracy.
+          </p>
+
+          <div class="result-stats">
+            <div class="spec-box">
+              <span>Final Score</span>
+              <strong id="resultScore">0</strong>
+            </div>
+            <div class="spec-box">
+              <span>Accuracy</span>
+              <strong id="resultAccuracy">0%</strong>
+            </div>
+            <div class="spec-box">
+              <span>Accepted</span>
+              <strong id="resultAccepted">0 / 15</strong>
+            </div>
+            <div class="spec-box">
+              <span>Rejected</span>
+              <strong id="resultRejected">0</strong>
+            </div>
+          </div>
+
+          <div class="stage-actions">
+            <button type="button" class="menu-btn" id="btnResultMenu">Main Menu</button>
+            <button type="button" class="menu-btn menu-btn-primary" id="btnResultRetry">Play Again</button>
+          </div>
+        </div>
+      </section>
+
       <!-- Phase 3: Main Menu Overlay over Animated Workshop Canvas -->
       <section class="menu-overlay" id="menuOverlay" aria-label="Main Menu">
         <div class="menu-backdrop" aria-hidden="true"></div>
@@ -120,7 +192,7 @@
           <p class="menu-tagline">Precision Shuttle-Weft Measurement &amp; Tapestry Sorting</p>
 
           <div class="menu-selected-shift" id="menuSelectedShift">
-            Active Shift: <strong>Shift I &mdash; Apprentice Bench</strong>
+            Active Level: <strong>Level 1 &mdash; Beginner Weaver</strong>
           </div>
 
           <nav class="menu-buttons" aria-label="Main menu navigation">
@@ -152,30 +224,30 @@
 
           <div class="level-grid" id="levelGrid">
             <button type="button" class="level-card is-selected" data-level="1">
-              <span class="level-tag">SHIFT I</span>
-              <strong class="level-name">Apprentice Bench</strong>
-              <span class="level-desc">Steady conveyor pace and wide weft tolerances for learning the caliper.</span>
-              <span class="level-meta">Supply: 16 &bull; Target: 12 &bull; 1.0&times;</span>
+              <span class="level-tag">LEVEL 1 &bull; EASY</span>
+              <strong class="level-name">Beginner Weaver</strong>
+              <span class="level-desc">Steady conveyor pace, beginner-friendly widths, and no workshop hazards.</span>
+              <span class="level-meta">15 Parts &bull; 80% Accuracy &bull; Hazards: None</span>
             </button>
 
-            <button type="button" class="level-card" data-level="2">
-              <span class="level-tag">SHIFT II</span>
+            <button type="button" class="level-card is-locked" data-level="2" disabled aria-disabled="true">
+              <span class="level-tag">LEVEL 2 &bull; COMING SOON</span>
               <strong class="level-name">Guild Tapestry Loom</strong>
-              <span class="level-desc">Brisker loom feed requiring quick two-node jaw calibration and precision.</span>
-              <span class="level-meta">Supply: 20 &bull; Target: 16 &bull; 1.25&times;</span>
+              <span class="level-desc">Locked until the next phase. Master Beginner Weaver first!</span>
+              <span class="level-meta">Not Yet Unlocked</span>
             </button>
 
-            <button type="button" class="level-card" data-level="3">
-              <span class="level-tag">SHIFT III</span>
+            <button type="button" class="level-card is-locked" data-level="3" disabled aria-disabled="true">
+              <span class="level-tag">LEVEL 3 &bull; COMING SOON</span>
               <strong class="level-name">Master Weaver&rsquo;s Rush</strong>
-              <span class="level-desc">High-cadence workshop drive for rapid sorting between Accepted and Rejected chutes.</span>
-              <span class="level-meta">Supply: 24 &bull; Target: 20 &bull; 1.5&times;</span>
+              <span class="level-desc">Locked until future phases.</span>
+              <span class="level-meta">Not Yet Unlocked</span>
             </button>
           </div>
 
           <div class="modal-footer">
             <button type="button" class="menu-btn" data-close-modal>Back</button>
-            <button type="button" class="menu-btn menu-btn-primary" id="btnStartSelectedLevel">Start Shift</button>
+            <button type="button" class="menu-btn menu-btn-primary" id="btnStartSelectedLevel">Start Level 1</button>
           </div>
         </div>
 

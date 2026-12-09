@@ -6,9 +6,9 @@
 
 ```text
 Loom Caliper/
-  index.html    # Main HTML5 page with 1200x700 Canvas, Main Menu, HUD & Pause dialog
-  style.css     # Responsive weaving-loft theme, menu modals & HUD styling
-  game.js       # Modular Canvas renderer, resource system, caliper, parts & chutes
+  index.html    # Main HTML5 page with 1200x700 Canvas, Menu, HUD & Level 1 screens
+  style.css     # Responsive weaving-loft theme, modals, HUD & result overlays
+  game.js       # Modular Canvas renderer, caliper, parts, chutes & Level 1 logic
   assets/       # Reserved for future sprites, textures, or audio
   README.md     # Project overview and local run instructions
 ```
@@ -20,26 +20,16 @@ Loom Caliper/
 - **Tapestry Weaving Workshop**: Wooden walls, perspective oak floorboards, sunlit arched window, hanging tapestry banner, upright tapestry loom, flywheel & belt drive, meshed brass gears, background threads, copper pipes, and warm pendant lamps.
 
 ### Phase 3 — Main Menu
-- Animated tapestry workshop background with **Play**, **Level Selection** (3 shifts), **How to Play**, **Settings**, and **Sound ON/OFF** toggle.
+- Animated tapestry workshop background with **Play**, **Level Selection**, **How to Play**, **Settings**, and **Sound ON/OFF** toggle.
 
-### Phase 4 — Game HUD
-- Live **Level Number & Name**, **Score**, **Remaining Time** countdown, **Accuracy (%)**, **Supply**, **Processed**, **Accepted / Rejected** counts, **Target Progress** bar, **Pause / Resume** (`P`), **Restart**, **Sound**, and **Menu** (`Escape`).
+### Phase 4–9 — HUD, Caliper, Parts, Detection, Chutes & Resource System
+- **Live HUD**: Level number & name, Score, Remaining Time, Accuracy %, Supply remaining, Processed / Accepted / Rejected counts, Target progress bar, Pause/Resume (`P`), Restart, Sound, and Menu (`Escape`).
+- **Shuttle-Weft Caliper**: Horizontal two-jaw caliper (`10–80 mm`) with `←` / `→`, drag, rail-click, and scroll controls plus live green tolerance band and `DIFF ±X.X mm` readout.
+- **Incoming Parts & Exact Detection**: Auto-generated parts halt the incoming conveyor one at a time, evaluate PASS/FAIL within millimeter tolerance, route accepted parts to **ACCEPTED** and rejected parts to **REJECTED**, and enforce per-level supply limits.
 
-### Phase 5 — Shuttle-Weft Caliper Mechanics
-- Horizontal two-jaw caliper (`N1` fixed, `N2` adjustable) calibrated across `10–80 mm` (`2 px = 1 mm`) with smooth `←` / `→`, drag, rail-click, and scroll controls plus live green tolerance indication.
-
-### Phase 6 — Incoming Parts System
-- Automatic generation of **Boat Shuttles**, **Weft Bobbins**, **Reed Combs**, **Brass Weights**, and **Jacquard Cards** (`16–72 mm`) entering from the left conveyor one at a time, halting the incoming conveyor at the caliper and resuming once processed.
-
-### Phase 7 — Exact Measurement Detection
-- Compares actual incoming part width vs caliper measurement against configurable millimeter tolerance limits, displaying live millimeter difference (`DIFF ±X.X mm`), **PASS / FAIL** feedback, accuracy %, and score updates.
-
-### Phase 8 — Two Output Chutes
-- **ACCEPTED Chute** (brass & mahogany guild chute) and **REJECTED Chute** (cast-iron salvage chute) receive parts via PASS/FAIL routing with drop animations, glow indicators, and live chute counters.
-
-### Phase 9 — Resource Management System
-- **Limited Level Supply**: Shift I (`16` supply / `12` target), Shift II (`20` supply / `16` target), and Shift III (`24` supply / `20` target).
-- **Supply Enforcement & Rewards**: Tracks remaining supply (`#hudSupply` and left entry gate hopper), prevents spawning or processing beyond available supply, rewards high-precision and streak measurements, penalizes failed measurements, and updates accuracy and target progress live.
+### Phase 10 — Level 1: Beginner Weaver
+- **Specs**: Level 1 (`Beginner Weaver`), `15` total parts, `80%` required accuracy (`12+` accepted), `Easy` difficulty, `None` hazards.
+- **Complete Flow**: Level 1 introduction screen with beginner instructions, beginner-friendly `4 mm`-stepped part widths (`20–60 mm`), automatic level completion after all `15` parts are processed, **Victory** screen (`>= 80%` accuracy) or **Retry** screen (`< 80%` accuracy / timeout), plus **Main Menu** return.
 
 ## How to Run Locally
 

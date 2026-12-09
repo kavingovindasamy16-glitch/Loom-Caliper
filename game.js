@@ -1,17 +1,12 @@
 /**
  * ============================================================================
- * Loom Caliper - Phase 2..9: Workshop, Menu, HUD, Caliper, Parts, Chutes & Supply
+ * Loom Caliper - Phase 2..10: Workshop, Menu, HUD, Caliper, Parts & Level 1
  * ============================================================================
  * Single-screen 1200x700 Canvas environment featuring:
  *  - Phase 3 Main Menu with Level Selection, How to Play, Settings & Sound
- *  - Phase 4..9 Live Game HUD (score, timer, accuracy, supply remaining,
- *    processed/accepted/rejected counts, target progress, Pause & Restart)
- *  - Phase 5 Horizontal Two-Jaw Shuttle-Weft Caliper
- *  - Phase 6 Incoming Parts System with auto-spawning & belt halt/resume
- *  - Phase 7 Exact Measurement Detection (PASS/FAIL & millimeter diff)
- *  - Phase 8 Two Visually Distinct Output Chutes (ACCEPTED & REJECTED)
- *  - Phase 9 Resource Management System with per-level part supply limits,
- *    supply depletion guard, target quota tracking, and accuracy rewards/penalties
+ *  - Phase 4..9 Live Game HUD, Resource Supply, Measurement Detection & Chutes
+ *  - Phase 10 Level 1: Beginner Weaver (15 parts, 80% accuracy target, Easy,
+ *    No Hazards, Intro Screen, Victory Screen, and Retry / Main Menu flow)
  *  - Wooden workshop walls, perspective planked floor, warm industrial lighting,
  *    decorative tapestry banners, textile threads, and mechanical drive systems
  *  - Left Side: Incoming parts entry hopper, incoming conveyor & animated rollers
@@ -34,9 +29,21 @@
   const DUST_MOTE_COUNT = 42;
 
   const LEVEL_SHIFTS = {
-    1: { id: 1, tag: "SHIFT I", name: "Apprentice Bench", speedMultiplier: 1.0, durationSeconds: 120, totalSupply: 16, targetQuota: 12, targetWidthMm: 42, toleranceMm: 4 },
-    2: { id: 2, tag: "SHIFT II", name: "Guild Tapestry Loom", speedMultiplier: 1.25, durationSeconds: 105, totalSupply: 20, targetQuota: 16, targetWidthMm: 54, toleranceMm: 3 },
-    3: { id: 3, tag: "SHIFT III", name: "Master Weaver's Rush", speedMultiplier: 1.5, durationSeconds: 90, totalSupply: 24, targetQuota: 20, targetWidthMm: 34, toleranceMm: 2 },
+    1: {
+      id: 1,
+      tag: "LEVEL 1",
+      name: "Beginner Weaver",
+      difficulty: "Easy",
+      hazards: "None",
+      speedMultiplier: 1.0,
+      durationSeconds: 180,
+      totalSupply: 15,
+      targetQuota: 12,
+      requiredAccuracy: 80,
+      targetWidthMm: 40,
+      toleranceMm: 4.0,
+      beginnerWidths: [20, 24, 28, 32, 36, 40, 44, 48, 52, 56, 60],
+    },
   };
 
   // Horizontal two-jaw caliper mechanical limits & millimeter calibration
@@ -144,20 +151,22 @@
     audioCtx: null,
     ui: {},
 
-    // Phase 4..9: Live gameplay metrics, resource supply & detection binding
+    // Phase 4..10: Live gameplay metrics, stage flow & detection binding
     gameplay: {
+      stage: "intro", // "intro" | "active" | "complete"
       score: 0,
-      timeRemaining: 120,
-      totalSupply: 16,
+      timeRemaining: 180,
+      totalSupply: 15,
       partsSpawned: 0,
       partsProcessed: 0,
       correctCount: 0,
       acceptedCount: 0,
       rejectedCount: 0,
       streak: 0,
+      completionDelayTimer: 0,
       paused: false,
       measuredWidthMm: CALIPER_CFG.defaultWidthMm,
-      targetWidthMm: 42,
+      targetWidthMm: 40,
       toleranceMm: 4,
       diffMm: 0,
       absDiffMm: 0,
@@ -268,6 +277,20 @@
       btnPauseResume: document.getElementById("btnPauseResume"),
       btnPauseRestart: document.getElementById("btnPauseRestart"),
       btnPauseMenu: document.getElementById("btnPauseMenu"),
+      levelIntroOverlay: document.getElementById("levelIntroOverlay"),
+      btnBeginLevel: document.getElementById("btnBeginLevel"),
+      btnIntroMenu: document.getElementById("btnIntroMenu"),
+      levelResultOverlay: document.getElementById("levelResultOverlay"),
+      resultCard: document.getElementById("resultCard"),
+      resultBadge: document.getElementById("resultBadge"),
+      resultHeading: document.getElementById("resultHeading"),
+      resultMessage: document.getElementById("resultMessage"),
+      resultScore: document.getElementById("resultScore"),
+      resultAccuracy: document.getElementById("resultAccuracy"),
+      resultAccepted: document.getElementById("resultAccepted"),
+      resultRejected: document.getElementById("resultRejected"),
+      btnResultRetry: document.getElementById("btnResultRetry"),
+      btnResultMenu: document.getElementById("btnResultMenu"),
       menuSelectedShift: document.getElementById("menuSelectedShift"),
       controlsHint: document.getElementById("controlsHint"),
       btnPlay: document.getElementById("btnPlay"),
@@ -292,8 +315,7 @@
 
     state.ui.btnPlay.addEventListener("click", () => {
       playWorkshopSound("start");
-      resetShiftState();
-      setScreen("playing");
+      startLevel(1, true);
     });
 
     state.ui.btnLevels.addEventListener("click", () => {
@@ -352,12 +374,34 @@
 
     state.ui.btnStartSelectedLevel.addEventListener("click", () => {
       playWorkshopSound("start");
-      resetShiftState();
-      setScreen("playing");
+      startLevel(state.selectedLevel, true);
+    });
+
+    state.ui.btnBeginLevel.addEventListener("click", () => {
+      playWorkshopSound("start");
+      beginActiveLevel();
+    });
+
+    state.ui.btnIntroMenu.addEventListener("click", () => {
+      playWorkshopSound("click");
+      setScreen("menu");
+    });
+
+    state.ui.btnResultRetry.addEventListener("click", () => {
+      playWorkshopSound("start");
+      startLevel(state.selectedLevel, false);
+    });
+
+    state.ui.btnResultMenu.addEventListener("click", () => {
+      playWorkshopSound("click");
+      setScreen("menu");
     });
 
     for (const card of state.ui.levelCards) {
       card.addEventListener("click", () => {
+        if (card.disabled || card.classList.contains("is-locked")) {
+          return;
+        }
         const levelNum = Number(card.dataset.level) || 1;
         selectLevel(levelNum);
         playWorkshopSound("click");
@@ -427,6 +471,8 @@
       closeModals();
       state.gameplay.paused = false;
       state.ui.pauseOverlay.hidden = true;
+      state.ui.levelIntroOverlay.hidden = true;
+      state.ui.levelResultOverlay.hidden = true;
       state.caliper.dragging = false;
       state.caliper.hovered = false;
       state.caliper.measureBtnHovered = false;
@@ -436,9 +482,36 @@
       state.canvas.style.cursor = "default";
     } else {
       syncPauseUI();
+      syncStageOverlays();
       updateHUD();
-      state.canvas.focus();
+      if (state.gameplay.stage === "active") {
+        state.canvas.focus();
+      }
     }
+  }
+
+  /**
+   * Phase 10: Enters Level 1 with either the introduction briefing or active play.
+   */
+  function startLevel(levelNum, showIntro) {
+    selectLevel(levelNum);
+    resetShiftState(showIntro ? "intro" : "active");
+    setScreen("playing");
+  }
+
+  function beginActiveLevel() {
+    state.gameplay.stage = "active";
+    syncStageOverlays();
+    updateHUD();
+    state.canvas.focus();
+  }
+
+  function syncStageOverlays() {
+    if (!state.ui.levelIntroOverlay || !state.ui.levelResultOverlay) {
+      return;
+    }
+    state.ui.levelIntroOverlay.hidden = state.gameplay.stage !== "intro";
+    state.ui.levelResultOverlay.hidden = state.gameplay.stage !== "complete";
   }
 
   function openModal(modalName) {
@@ -466,7 +539,7 @@
     }
 
     state.ui.menuSelectedShift.innerHTML =
-      `Active Shift: <strong>${shift.tag} &mdash; ${shift.name}</strong>`;
+      `Active Level: <strong>${shift.tag} &mdash; ${shift.name}</strong>`;
     state.gameplay.toleranceMm = getActiveToleranceMm();
     syncCaliperToGameState(false);
     updateHUD();
@@ -497,8 +570,9 @@
   /**
    * Resets shift gameplay counters, timer, and mechanical bench positions.
    */
-  function resetShiftState() {
+  function resetShiftState(initialStage = "active") {
     const shift = LEVEL_SHIFTS[state.selectedLevel] || LEVEL_SHIFTS[1];
+    state.gameplay.stage = initialStage;
     state.gameplay.score = 0;
     state.gameplay.timeRemaining = shift.durationSeconds;
     state.gameplay.totalSupply = shift.totalSupply;
@@ -508,6 +582,7 @@
     state.gameplay.acceptedCount = 0;
     state.gameplay.rejectedCount = 0;
     state.gameplay.streak = 0;
+    state.gameplay.completionDelayTimer = 0;
     state.gameplay.paused = false;
     state.gameplay.targetWidthMm = shift.targetWidthMm;
     state.gameplay.toleranceMm = getActiveToleranceMm();
@@ -536,16 +611,17 @@
     state.parts.feedback = null;
 
     syncPauseUI();
+    syncStageOverlays();
     updateHUD();
   }
 
   function restartShift() {
-    resetShiftState();
+    resetShiftState("active");
     state.canvas.focus();
   }
 
   function togglePause() {
-    if (state.screen !== "playing") {
+    if (state.screen !== "playing" || state.gameplay.stage !== "active") {
       return;
     }
 
@@ -617,11 +693,69 @@
     state.ui.hudProcessed.textContent = String(partsProcessed);
     state.ui.hudAccepted.textContent = String(acceptedCount);
     state.ui.hudRejected.textContent = String(rejectedCount);
-    state.ui.hudTargetText.textContent = `${acceptedCount} / ${shift.targetQuota}`;
+    state.ui.hudTargetText.textContent = `${acceptedCount} / ${shift.targetQuota} (${shift.requiredAccuracy}%)`;
     state.ui.hudTargetText.classList.toggle("is-met", targetMet);
     state.ui.hudTargetBar.style.width = `${targetPct}%`;
     state.ui.hudTargetBar.classList.toggle("is-met", targetMet);
     state.ui.hudTargetBarWrap.setAttribute("aria-valuenow", String(targetPct));
+  }
+
+  /**
+   * Phase 10: Evaluates Level 1 accuracy (>= 80%) and opens Victory or Retry.
+   */
+  function completeLevel(reason) {
+    if (state.gameplay.stage === "complete") {
+      return;
+    }
+
+    const shift = LEVEL_SHIFTS[state.selectedLevel] || LEVEL_SHIFTS[1];
+    const { score, partsProcessed, correctCount, acceptedCount, rejectedCount, totalSupply } =
+      state.gameplay;
+    const accuracy =
+      partsProcessed > 0 ? Math.round((correctCount / partsProcessed) * 100) : 0;
+    const victory =
+      reason === "finished" &&
+      partsProcessed >= totalSupply &&
+      accuracy >= shift.requiredAccuracy;
+
+    state.gameplay.stage = "complete";
+    state.gameplay.paused = false;
+    state.caliper.dragging = false;
+    state.caliper.keysHeld.left = false;
+    state.caliper.keysHeld.right = false;
+
+    state.ui.resultCard.classList.toggle("is-victory", victory);
+    state.ui.resultCard.classList.toggle("is-retry", !victory);
+
+    if (victory) {
+      state.ui.resultBadge.textContent = `${shift.tag} COMPLETE \u2022 VICTORY!`;
+      state.ui.resultHeading.textContent = `${shift.name} Passed`;
+      state.ui.resultMessage.textContent =
+        `Splendid weaving! You processed all ${totalSupply} parts with ${accuracy}% accuracy (required: ${shift.requiredAccuracy}%).`;
+      state.ui.btnResultRetry.textContent = "Play Again";
+      playWorkshopSound("start");
+    } else {
+      state.ui.resultBadge.textContent =
+        reason === "timeout"
+          ? `${shift.tag} \u2022 TIME EXPIRED`
+          : `${shift.tag} \u2022 RETRY NEEDED`;
+      state.ui.resultHeading.textContent =
+        reason === "timeout" ? "Shift Time Ended" : "Accuracy Below 80%";
+      state.ui.resultMessage.textContent =
+        reason === "timeout"
+          ? `Time ran out with ${partsProcessed} of ${totalSupply} parts processed (${accuracy}% accuracy). Retry to complete all ${totalSupply} parts at ${shift.requiredAccuracy}%+ accuracy.`
+          : `You reached ${accuracy}% accuracy (${acceptedCount} of ${totalSupply} accepted). Reach at least ${shift.requiredAccuracy}% accuracy to pass ${shift.name}.`;
+      state.ui.btnResultRetry.textContent = "Retry Level 1";
+      playWorkshopSound("latch");
+    }
+
+    state.ui.resultScore.textContent = String(score);
+    state.ui.resultAccuracy.textContent = `${accuracy}%`;
+    state.ui.resultAccepted.textContent = `${acceptedCount} / ${totalSupply}`;
+    state.ui.resultRejected.textContent = String(rejectedCount);
+
+    syncPauseUI();
+    syncStageOverlays();
   }
 
   function formatTime(seconds) {
@@ -793,7 +927,11 @@
   }
 
   function handlePointerDown(event) {
-    if (state.screen !== "playing" || state.gameplay.paused) {
+    if (
+      state.screen !== "playing" ||
+      state.gameplay.stage !== "active" ||
+      state.gameplay.paused
+    ) {
       return;
     }
 
@@ -832,7 +970,11 @@
   }
 
   function handlePointerMove(event) {
-    if (state.screen !== "playing" || state.gameplay.paused) {
+    if (
+      state.screen !== "playing" ||
+      state.gameplay.stage !== "active" ||
+      state.gameplay.paused
+    ) {
       return;
     }
 
@@ -875,7 +1017,11 @@
   }
 
   function handleWheel(event) {
-    if (state.screen !== "playing" || state.gameplay.paused) {
+    if (
+      state.screen !== "playing" ||
+      state.gameplay.stage !== "active" ||
+      state.gameplay.paused
+    ) {
       return;
     }
 
@@ -906,7 +1052,7 @@
       return;
     }
 
-    if (state.gameplay.paused) {
+    if (state.gameplay.stage !== "active" || state.gameplay.paused) {
       return;
     }
 
@@ -1035,17 +1181,26 @@
 
     const shift = LEVEL_SHIFTS[state.selectedLevel] || LEVEL_SHIFTS[1];
     const speedFactor = shift.speedMultiplier;
+    const isPlayingActive =
+      state.screen === "playing" && state.gameplay.stage === "active";
 
-    if (state.screen === "playing" && state.gameplay.timeRemaining > 0) {
+    if (isPlayingActive && state.gameplay.timeRemaining > 0) {
       state.gameplay.timeRemaining = Math.max(
         0,
         state.gameplay.timeRemaining - dt
       );
       updateHUD();
+      if (
+        state.gameplay.timeRemaining === 0 &&
+        state.gameplay.partsProcessed < state.gameplay.totalSupply
+      ) {
+        completeLevel("timeout");
+        return;
+      }
     }
 
     // Apply continuous keyboard jaw movement (Left/Right Arrows) with smooth easing
-    if (state.screen === "playing") {
+    if (isPlayingActive) {
       const moveDir =
         (state.caliper.keysHeld.right ? 1 : 0) -
         (state.caliper.keysHeld.left ? 1 : 0);
@@ -1069,9 +1224,19 @@
     state.beltOffset = (state.beltOffset + BELT_SPEED * speedFactor * dt) % 32;
     state.gearAngle = (state.gearAngle + dt * 0.85 * speedFactor) % (Math.PI * 2);
 
-    // Phase 6: Update incoming parts, stop/resume incoming conveyor, and exit stream
-    if (state.screen === "playing") {
+    // Phase 6 & 10: Update incoming parts during active play, check level end
+    if (isPlayingActive) {
       updateParts(dt, speedFactor);
+
+      const allProcessed =
+        state.gameplay.partsProcessed >= state.gameplay.totalSupply;
+      const anyExiting = state.parts.items.some((p) => p.phase === "exiting");
+      if (allProcessed && !anyExiting) {
+        state.gameplay.completionDelayTimer += dt;
+        if (state.gameplay.completionDelayTimer >= 0.45) {
+          completeLevel("finished");
+        }
+      }
     } else {
       state.incomingBeltOffset =
         (state.incomingBeltOffset + BELT_SPEED * speedFactor * dt) % 32;
@@ -1114,6 +1279,7 @@
     }
 
     state.gameplay.partsSpawned += 1;
+    const shift = LEVEL_SHIFTS[state.selectedLevel] || LEVEL_SHIFTS[1];
     const bp =
       PART_BLUEPRINTS[Math.floor(Math.random() * PART_BLUEPRINTS.length)];
     const accents = [
@@ -1125,13 +1291,17 @@
     ];
     const accent = accents[Math.floor(Math.random() * accents.length)];
 
-    let widthMm =
-      bp.minMm + Math.floor(Math.random() * (bp.maxMm - bp.minMm + 1));
-    if (widthMm === state.parts.lastWidthMm) {
-      widthMm =
-        widthMm + 4 <= bp.maxMm
-          ? widthMm + 4
-          : Math.max(bp.minMm, widthMm - 4);
+    // Select beginner-friendly widths from shift.beginnerWidths matching blueprint bounds
+    const validWidths = (shift.beginnerWidths || []).filter(
+      (w) => w >= bp.minMm && w <= bp.maxMm
+    );
+    let widthMm = validWidths.length
+      ? validWidths[Math.floor(Math.random() * validWidths.length)]
+      : bp.minMm + Math.floor(Math.random() * (bp.maxMm - bp.minMm + 1));
+
+    if (widthMm === state.parts.lastWidthMm && validWidths.length > 1) {
+      const idx = validWidths.indexOf(widthMm);
+      widthMm = validWidths[(idx + 1) % validWidths.length];
     }
     state.parts.lastWidthMm = widthMm;
 
