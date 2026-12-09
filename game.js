@@ -203,7 +203,7 @@
   // Phase 6: Incoming parts spawning, queuing, and measurement locking config
   const PARTS_CFG = {
     spawnLeftX: 90,
-    waitStopRightX: 446,
+    waitStopRightX: 392,
     minSpacingPx: 44,
     spawnIntervalSec: 2.2,
     lockHoldSeconds: 0.55,
@@ -333,6 +333,7 @@
       keysHeld: {
         left: false,
         right: false,
+        shift: false,
       },
       wasInTolerance: false,
     },
@@ -690,7 +691,10 @@
       state.caliper.measureBtnHovered = false;
       state.caliper.keysHeld.left = false;
       state.caliper.keysHeld.right = false;
+      state.caliper.keysHeld.shift = false;
       state.diverter.hovered = false;
+      state.parts.brakeHovered = false;
+      state.effects.celebrateTimer = 0;
       state.canvas.style.cursor = "default";
     } else {
       syncPauseUI();
@@ -1152,6 +1156,7 @@
     state.caliper.measureBtnHovered = false;
     state.caliper.keysHeld.left = false;
     state.caliper.keysHeld.right = false;
+    state.caliper.keysHeld.shift = false;
     state.caliper.wasInTolerance = false;
     syncCaliperToGameState(false);
 
@@ -1187,6 +1192,7 @@
       state.caliper.dragging = false;
       state.caliper.keysHeld.left = false;
       state.caliper.keysHeld.right = false;
+      state.caliper.keysHeld.shift = false;
     } else {
       state.canvas.focus();
     }
@@ -1292,6 +1298,7 @@
     state.caliper.dragging = false;
     state.caliper.keysHeld.left = false;
     state.caliper.keysHeld.right = false;
+    state.caliper.keysHeld.shift = false;
 
     const progressOutcome = recordProgressOnLevelEnd(
       shift.id,
@@ -1722,6 +1729,7 @@
 
   function handlePointerDown(event) {
     if (
+      event.button !== 0 ||
       state.screen !== "playing" ||
       state.gameplay.stage !== "active" ||
       state.gameplay.paused
@@ -1862,6 +1870,7 @@
 
     if (event.key === "ArrowLeft" || event.key === "a" || event.key === "A") {
       event.preventDefault();
+      state.caliper.keysHeld.shift = Boolean(event.shiftKey);
       if (!state.caliper.keysHeld.left) {
         const stepMm = event.shiftKey ? 0.5 : 1;
         setCaliperTargetWidthMm(state.caliper.targetWidthMm - stepMm);
@@ -1869,11 +1878,14 @@
       state.caliper.keysHeld.left = true;
     } else if (event.key === "ArrowRight" || event.key === "d" || event.key === "D") {
       event.preventDefault();
+      state.caliper.keysHeld.shift = Boolean(event.shiftKey);
       if (!state.caliper.keysHeld.right) {
         const stepMm = event.shiftKey ? 0.5 : 1;
         setCaliperTargetWidthMm(state.caliper.targetWidthMm + stepMm);
       }
       state.caliper.keysHeld.right = true;
+    } else if (event.key === "Shift") {
+      state.caliper.keysHeld.shift = true;
     } else if (event.key === " ") {
       event.preventDefault();
       toggleDiverterRoute();
@@ -1894,12 +1906,15 @@
       state.caliper.keysHeld.left = false;
     } else if (event.key === "ArrowRight" || event.key === "d" || event.key === "D") {
       state.caliper.keysHeld.right = false;
+    } else if (event.key === "Shift") {
+      state.caliper.keysHeld.shift = false;
     }
   }
 
   function clearHeldMovementKeys() {
     state.caliper.keysHeld.left = false;
     state.caliper.keysHeld.right = false;
+    state.caliper.keysHeld.shift = false;
   }
 
   function isAdjustableJawHit(px, py) {
@@ -2034,9 +2049,10 @@
         (state.caliper.keysHeld.right ? 1 : 0) -
         (state.caliper.keysHeld.left ? 1 : 0);
       if (moveDir !== 0) {
+        const rateMult = state.caliper.keysHeld.shift ? 0.32 : 1.0;
         setCaliperTargetWidthMm(
           state.caliper.targetWidthMm +
-            moveDir * CALIPER_CFG.keyboardSpeedMmPerSec * dt
+            moveDir * CALIPER_CFG.keyboardSpeedMmPerSec * rateMult * dt
         );
       }
 
@@ -2225,7 +2241,7 @@
 
     const incomingThread = {
       id: 0,
-      x: 356,
+      x: 414,
       lane: "incoming",
       pattern: "sine",
       topAnchorY: 312,
@@ -2780,6 +2796,14 @@
     return false;
   }
 
+  function checkQueuedIncomingCollisions() {
+    for (const queued of state.parts.items) {
+      if (queued.phase === "incoming") {
+        checkPartCollisions(queued);
+      }
+    }
+  }
+
   /**
    * Moves incoming parts, halts when measuring or manually braked, runs unified
    * collision detection, and handles recovery removal after collisions.
@@ -2793,6 +2817,7 @@
       state.parts.incomingBeltStopped = true;
       state.gameplay.targetWidthMm = measuringPart.widthMm;
       syncCaliperToGameState(true);
+      checkQueuedIncomingCollisions();
 
       if (state.gameplay.inTolerance) {
         measuringPart.lockTimer += dt;
@@ -2814,6 +2839,9 @@
       if (supplyDepleted || state.parts.manualBrakeHeld) {
         // Stop incoming conveyor on supply depletion or player Feed Brake hold
         state.parts.incomingBeltStopped = true;
+        if (state.parts.manualBrakeHeld) {
+          checkQueuedIncomingCollisions();
+        }
       } else {
         // Resume incoming conveyor and advance queued parts toward the caliper
         state.parts.incomingBeltStopped = false;

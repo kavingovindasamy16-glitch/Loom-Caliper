@@ -845,6 +845,10 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .menu-btn,
   .menu-btn::after,
+  .game-hud,
+  .pause-overlay,
+  .stage-overlay,
+  .pause-card,
   .result-card,
   .result-card .spec-box,
   .master-seal,
@@ -1247,6 +1251,15 @@ body {
 }
 
 @media (max-width: 720px) {
+  .game-shell {
+    overflow-y: auto;
+  }
+
+  .game-hud {
+    padding: 3px 6px;
+    gap: 4px 6px;
+  }
+
   .level-grid,
   .stage-specs {
     grid-template-columns: 1fr;
@@ -1278,22 +1291,27 @@ body {
   }
 
   .hud-stats {
-    gap: 5px 8px;
+    gap: 3px 5px;
   }
 
   .hud-stat {
-    min-width: 48px;
-    padding: 2px 5px;
+    min-width: 40px;
+    padding: 1px 4px;
   }
 
   .hud-btn {
-    min-height: 30px;
+    min-height: 26px;
+    padding: 3px 6px;
   }
 }
 
 @media (max-width: 500px) {
   .game-shell {
     padding: 4px;
+  }
+
+  .hud-stat-progress {
+    display: none;
   }
 
   .result-stats {
