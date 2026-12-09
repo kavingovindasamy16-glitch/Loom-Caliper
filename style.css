@@ -193,6 +193,14 @@ body {
   text-shadow: 0 0 10px rgba(255, 96, 64, 0.45);
 }
 
+.hud-accepted {
+  color: #70e292;
+}
+
+.hud-rejected {
+  color: #ff8e72;
+}
+
 .hud-stat-progress {
   min-width: clamp(86px, 10vw, 130px);
   align-items: stretch;

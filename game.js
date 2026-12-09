@@ -1,20 +1,17 @@
 /**
  * ============================================================================
- * Loom Caliper - Phase 2..7: Workshop, Menu, HUD, Caliper, Parts & Detection
+ * Loom Caliper - Phase 2..8: Workshop, Menu, HUD, Caliper, Parts, Detection & Chutes
  * ============================================================================
  * Single-screen 1200x700 Canvas environment featuring:
  *  - Phase 3 Main Menu with Level Selection, How to Play, Settings & Sound
  *  - Phase 4 Live Game HUD (score, countdown timer, accuracy, processed count,
- *    target progress, level number & name, Pause/Resume, and Restart)
+ *    accepted/rejected totals, target progress, level, Pause/Resume & Restart)
  *  - Phase 5 Horizontal Two-Jaw Shuttle-Weft Caliper with smooth left/right
- *    keyboard & mouse control, millimeter (mm) readout, min/max limits, and
- *    live tolerance indicator connected to game state
- *  - Phase 6 Incoming Parts System generating varied textile parts on the left
- *    conveyor, halting the belt on entry to the measurement stage (one at a
- *    time), and resuming once processed into the output stream
- *  - Phase 7 Exact Measurement Detection comparing actual part width vs
- *    caliper measurement within configurable millimeter tolerance limits,
- *    routing PASS/FAIL parts and updating score & accuracy
+ *    keyboard & mouse control, millimeter (mm) readout, min/max limits & tolerance
+ *  - Phase 6 Incoming Parts System with auto-spawning & belt halt/resume
+ *  - Phase 7 Exact Measurement Detection (PASS/FAIL & millimeter diff)
+ *  - Phase 8 Two Visually Distinct Output Chutes (ACCEPTED & REJECTED) with
+ *    animated chute drops and live accepted/rejected counters
  *  - Wooden workshop walls, perspective planked floor, warm industrial lighting,
  *    decorative tapestry banners, textile threads, and mechanical drive systems
  *  - Left Side: Incoming parts entry hopper, incoming conveyor & animated rollers
@@ -147,12 +144,14 @@
     audioCtx: null,
     ui: {},
 
-    // Phase 4..7: Live gameplay metrics, shift timer & detection state binding
+    // Phase 4..8: Live gameplay metrics, shift timer & detection state binding
     gameplay: {
       score: 0,
       timeRemaining: 120,
       partsProcessed: 0,
       correctCount: 0,
+      acceptedCount: 0,
+      rejectedCount: 0,
       paused: false,
       measuredWidthMm: CALIPER_CFG.defaultWidthMm,
       targetWidthMm: 42,
@@ -160,6 +159,12 @@
       diffMm: 0,
       absDiffMm: 0,
       inTolerance: false,
+    },
+
+    // Phase 8: Chute arrival flash & visual counters
+    chutes: {
+      acceptFlash: 0,
+      rejectFlash: 0,
     },
 
     // Phase 5..7: Horizontal two-jaw caliper state (width in mm)
@@ -247,6 +252,8 @@
       hudTimer: document.getElementById("hudTimer"),
       hudAccuracy: document.getElementById("hudAccuracy"),
       hudProcessed: document.getElementById("hudProcessed"),
+      hudAccepted: document.getElementById("hudAccepted"),
+      hudRejected: document.getElementById("hudRejected"),
       hudTargetText: document.getElementById("hudTargetText"),
       hudTargetBar: document.getElementById("hudTargetBar"),
       hudTargetBarWrap: document.getElementById("hudTargetBarWrap"),
@@ -492,9 +499,14 @@
     state.gameplay.timeRemaining = shift.durationSeconds;
     state.gameplay.partsProcessed = 0;
     state.gameplay.correctCount = 0;
+    state.gameplay.acceptedCount = 0;
+    state.gameplay.rejectedCount = 0;
     state.gameplay.paused = false;
     state.gameplay.targetWidthMm = shift.targetWidthMm;
     state.gameplay.toleranceMm = getActiveToleranceMm();
+
+    state.chutes.acceptFlash = 0;
+    state.chutes.rejectFlash = 0;
 
     state.caliper.currentWidthMm = CALIPER_CFG.defaultWidthMm;
     state.caliper.targetWidthMm = CALIPER_CFG.defaultWidthMm;
@@ -565,12 +577,19 @@
     }
 
     const shift = LEVEL_SHIFTS[state.selectedLevel] || LEVEL_SHIFTS[1];
-    const { score, timeRemaining, partsProcessed, correctCount } = state.gameplay;
+    const {
+      score,
+      timeRemaining,
+      partsProcessed,
+      correctCount,
+      acceptedCount,
+      rejectedCount,
+    } = state.gameplay;
     const accuracy =
       partsProcessed > 0 ? Math.round((correctCount / partsProcessed) * 100) : 0;
     const targetPct = Math.min(
       100,
-      Math.round((correctCount / shift.targetQuota) * 100)
+      Math.round((acceptedCount / shift.targetQuota) * 100)
     );
 
     state.ui.hudLevelNumber.textContent = `LEVEL ${shift.id}`;
@@ -583,7 +602,9 @@
     state.ui.hudTimer.classList.toggle("is-low", timeRemaining <= 15);
     state.ui.hudAccuracy.textContent = `${accuracy}%`;
     state.ui.hudProcessed.textContent = String(partsProcessed);
-    state.ui.hudTargetText.textContent = `${correctCount} / ${shift.targetQuota}`;
+    state.ui.hudAccepted.textContent = String(acceptedCount);
+    state.ui.hudRejected.textContent = String(rejectedCount);
+    state.ui.hudTargetText.textContent = `${acceptedCount} / ${shift.targetQuota}`;
     state.ui.hudTargetBar.style.width = `${targetPct}%`;
     state.ui.hudTargetBarWrap.setAttribute("aria-valuenow", String(targetPct));
   }
@@ -1107,6 +1128,8 @@
       y: CALIPER_CFG.centerY,
       phase: "incoming", // "incoming" | "measuring" | "exiting"
       exitRoute: "upper",
+      rotation: 0,
+      enteredChute: false,
       lockTimer: 0,
       alpha: 1,
     });
@@ -1201,19 +1224,37 @@
       }
 
       const targetY = part.exitRoute === "upper" ? 296 : 474;
-      const chuteDropX = part.exitRoute === "upper" ? 1094 : 938;
+      const chuteDropX = part.exitRoute === "upper" ? 1102 : 946;
       const centerX = part.leftX + part.widthPx / 2;
 
       if (centerX < chuteDropX) {
         part.leftX += exitSpeed * dt;
-        if (part.leftX + part.widthPx / 2 > 714) {
+        if (centerX > 714) {
           part.y += (targetY - part.y) * Math.min(1, dt * 8);
         }
       } else {
-        part.y += exitSpeed * 1.35 * dt;
-        part.alpha = Math.max(0, part.alpha - dt * 2.4);
+        // Tilt and drop smoothly inside the respective chute mouth
+        part.y += exitSpeed * 1.45 * dt;
+        part.rotation = clamp(part.rotation + 1.9 * dt, 0, 0.55);
+
+        if (!part.enteredChute) {
+          part.enteredChute = true;
+          if (part.exitRoute === "upper") {
+            state.chutes.acceptFlash = 1.0;
+          } else {
+            state.chutes.rejectFlash = 1.0;
+          }
+        }
+
+        if (part.y > targetY + 12) {
+          part.alpha = Math.max(0, part.alpha - dt * 3.2);
+        }
       }
     }
+
+    // Decay chute arrival glow smoothly
+    state.chutes.acceptFlash = Math.max(0, state.chutes.acceptFlash - dt * 2.2);
+    state.chutes.rejectFlash = Math.max(0, state.chutes.rejectFlash - dt * 2.2);
 
     // Prune parts that have dropped into a catch basket
     state.parts.items = state.parts.items.filter(
@@ -1271,6 +1312,7 @@
       const points = Math.round((100 + precisionBonus) * shift.speedMultiplier);
 
       state.gameplay.correctCount += 1;
+      state.gameplay.acceptedCount += 1;
       state.gameplay.score += points;
       state.diverter.route = "upper";
       part.exitRoute = "upper";
@@ -1285,6 +1327,7 @@
       playWorkshopSound("start");
     } else {
       const penalty = 35;
+      state.gameplay.rejectedCount += 1;
       state.gameplay.score = Math.max(0, state.gameplay.score - penalty);
       state.diverter.route = "lower";
       part.exitRoute = "lower";
@@ -2576,30 +2619,30 @@
       labelX: 821,
     });
 
-    // Left Output Chute (fed by Lower Output Conveyor)
+    // Second Chute: REJECTED (fed by Lower Output Conveyor)
     drawOutputChute(ctx, {
+      variant: "rejected",
       x: 886,
       y: 462,
       width: 120,
       height: 156,
-      title: "LEFT CHUTE",
-      subtitle: "REJECT / COARSE",
-      bannerColor: PALETTE.indigo,
-      accentColor: PALETTE.copperBright,
-      isTall: false,
+      title: "REJECTED",
+      subtitle: "FAIL \u2022 SALVAGE",
+      count: state.gameplay.rejectedCount,
+      flash: state.chutes.rejectFlash,
     });
 
-    // Right Output Chute (fed by Upper Output Conveyor)
+    // First Chute: ACCEPTED (fed by Upper Output Conveyor)
     drawOutputChute(ctx, {
+      variant: "accepted",
       x: 1042,
       y: 292,
       width: 120,
       height: 326,
-      title: "RIGHT CHUTE",
-      subtitle: "ACCEPT / FINE",
-      bannerColor: PALETTE.crimson,
-      accentColor: PALETTE.brassBright,
-      isTall: true,
+      title: "ACCEPTED",
+      subtitle: "PASS \u2022 FINE WARP",
+      count: state.gameplay.acceptedCount,
+      flash: state.chutes.acceptFlash,
     });
   }
 
@@ -2664,109 +2707,240 @@
   }
 
   /**
-   * Draws an industrial brass-and-oak output chute with flared hopper mouth,
-   * riveted slide neck, guild plaque, and woven catch basket on the floor.
+   * Draws two visually distinct output chutes on the right side:
+   *  - "accepted": Polished brass & mahogany guild chute with emerald indicator
+   *  - "rejected": Stepped dark cast-iron & copper salvage chute with crimson indicator
    */
   function drawOutputChute(ctx, cfg) {
-    const { x, y, width, height, title, subtitle, bannerColor, accentColor, isTall } = cfg;
-    const basketH = 62;
+    const { variant, x, y, width, height, title, subtitle, count, flash } = cfg;
+    const isAccepted = variant === "accepted";
+    const basketH = 64;
     const neckH = height - basketH;
 
     ctx.save();
 
-    // Flared copper-and-brass intake hopper at top of chute
+    // 1. Flared Hopper Mouth (distinct silhouettes & finishes)
     ctx.beginPath();
-    ctx.moveTo(x - 6, y);
-    ctx.lineTo(x + width + 6, y);
-    ctx.lineTo(x + width - 10, y + 36);
-    ctx.lineTo(x + 10, y + 36);
+    if (isAccepted) {
+      // Polished flared brass guild bell
+      ctx.moveTo(x - 8, y);
+      ctx.lineTo(x + width + 8, y);
+      ctx.quadraticCurveTo(x + width - 4, y + 26, x + width - 10, y + 36);
+      ctx.lineTo(x + 10, y + 36);
+      ctx.quadraticCurveTo(x + 4, y + 26, x - 8, y);
+    } else {
+      // Stepped industrial cast-iron salvage funnel
+      ctx.moveTo(x - 4, y);
+      ctx.lineTo(x + width + 4, y);
+      ctx.lineTo(x + width + 4, y + 12);
+      ctx.lineTo(x + width - 10, y + 34);
+      ctx.lineTo(x + 10, y + 34);
+      ctx.lineTo(x - 4, y + 12);
+    }
     ctx.closePath();
 
     const hopperGrad = ctx.createLinearGradient(x, y, x + width, y);
-    hopperGrad.addColorStop(0, PALETTE.copperDark);
-    hopperGrad.addColorStop(0.5, PALETTE.copperMid);
-    hopperGrad.addColorStop(1, PALETTE.copperDark);
+    if (isAccepted) {
+      hopperGrad.addColorStop(0, PALETTE.brassDark);
+      hopperGrad.addColorStop(0.48, PALETTE.brassBright);
+      hopperGrad.addColorStop(1, PALETTE.brassDark);
+    } else {
+      hopperGrad.addColorStop(0, PALETTE.ironDark);
+      hopperGrad.addColorStop(0.5, PALETTE.ironLight);
+      hopperGrad.addColorStop(1, PALETTE.ironDark);
+    }
     ctx.fillStyle = hopperGrad;
     ctx.fill();
-    ctx.strokeStyle = PALETTE.brassMid;
+    ctx.strokeStyle = isAccepted ? "#4a3208" : PALETTE.copperMid;
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    // Dark interior opening of the chute hopper
+    // Caution stripe trim on REJECTED hopper collar
+    if (!isAccepted) {
+      ctx.fillStyle = PALETTE.ochre;
+      for (let sx = x + 6; sx < x + width - 12; sx += 18) {
+        ctx.fillRect(sx, y + 5, 9, 4);
+      }
+    }
+
+    // Dark interior hopper throat (glows subtly on part arrival)
     ctx.beginPath();
-    ctx.ellipse(x + width / 2, y + 4, width * 0.44, 7, 0, 0, Math.PI * 2);
-    ctx.fillStyle = "#120c08";
+    ctx.ellipse(x + width / 2, y + 4, width * 0.43, 6.5, 0, 0, Math.PI * 2);
+    ctx.fillStyle = "#100a07";
     ctx.fill();
 
-    // Riveted chute slide body descending into the woven basket
+    if (flash > 0.02) {
+      const glowColor = isAccepted
+        ? `rgba(92, 224, 138, ${flash * 0.55})`
+        : `rgba(255, 123, 107, ${flash * 0.55})`;
+      const throatGlow = ctx.createRadialGradient(
+        x + width / 2,
+        y + 8,
+        4,
+        x + width / 2,
+        y + 8,
+        52
+      );
+      throatGlow.addColorStop(0, glowColor);
+      throatGlow.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = throatGlow;
+      ctx.beginPath();
+      ctx.arc(x + width / 2, y + 8, 52, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 2. Chute Slide Body
     const bodyX = x + 12;
     const bodyW = width - 24;
     const bodyY = y + 34;
     const bodyH = neckH - 34;
 
     const neckGrad = ctx.createLinearGradient(bodyX, bodyY, bodyX + bodyW, bodyY);
-    neckGrad.addColorStop(0, PALETTE.ironDark);
-    neckGrad.addColorStop(0.45, PALETTE.ironMid);
-    neckGrad.addColorStop(1, PALETTE.ironDark);
+    if (isAccepted) {
+      neckGrad.addColorStop(0, "#3a1e12");
+      neckGrad.addColorStop(0.5, "#6b3822");
+      neckGrad.addColorStop(1, "#2c160d");
+    } else {
+      neckGrad.addColorStop(0, PALETTE.ironDark);
+      neckGrad.addColorStop(0.45, PALETTE.ironMid);
+      neckGrad.addColorStop(1, "#15181c");
+    }
     ctx.fillStyle = neckGrad;
     ctx.fillRect(bodyX, bodyY, bodyW, bodyH);
-    ctx.strokeStyle = PALETTE.brassDark;
+    ctx.strokeStyle = isAccepted ? PALETTE.brassMid : PALETTE.ironLight;
     ctx.lineWidth = 2;
     ctx.strokeRect(bodyX, bodyY, bodyW, bodyH);
 
-    // Decorative brass band & guild label plaque on the chute neck
-    const plaqueY = isTall ? bodyY + 86 : bodyY + 6;
-    ctx.fillStyle = bannerColor;
-    ctx.fillRect(bodyX + 6, plaqueY, bodyW - 12, 8);
+    // Distinct chute detailing: ACCEPTED gilded downward chevrons vs REJECTED steel rib
+    if (isAccepted) {
+      ctx.strokeStyle = "rgba(243, 207, 114, 0.35)";
+      ctx.lineWidth = 2;
+      for (let cy = bodyY + 18; cy < bodyY + 72; cy += 22) {
+        ctx.beginPath();
+        ctx.moveTo(bodyX + 20, cy);
+        ctx.lineTo(bodyX + bodyW / 2, cy + 10);
+        ctx.lineTo(bodyX + bodyW - 20, cy);
+        ctx.stroke();
+      }
+    } else {
+      ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+      ctx.fillRect(bodyX + bodyW / 2 - 3, bodyY + 4, 6, bodyH - 8);
+    }
 
-    drawLabelPlaque(ctx, bodyX + 4, plaqueY + 10, bodyW - 8, 32, title, 10, subtitle, accentColor);
+    // Status LED & Banner + Chute Name Plaque on the chute neck
+    const plaqueY = isAccepted ? bodyY + 86 : bodyY + 10;
+    const ledColor = isAccepted
+      ? flash > 0.1
+        ? "#8effb0"
+        : "#4cd17b"
+      : flash > 0.1
+        ? "#ff9c8f"
+        : "#d15849";
 
-    // Woven tapestry catch basket sitting on the wooden floor
+    ctx.fillStyle = isAccepted ? PALETTE.crimson : PALETTE.indigo;
+    ctx.fillRect(bodyX + 5, plaqueY, bodyW - 10, 7);
+
+    drawLabelPlaque(
+      ctx,
+      bodyX + 3,
+      plaqueY + 9,
+      bodyW - 6,
+      30,
+      title,
+      10,
+      subtitle,
+      isAccepted ? "#70e292" : "#ff8e72"
+    );
+
+    // Indicator lamp beside the chute plaque
+    ctx.beginPath();
+    ctx.arc(bodyX + 11, plaqueY + 24, 3.8, 0, Math.PI * 2);
+    ctx.fillStyle = ledColor;
+    ctx.fill();
+
+    // 3. Catch Container at Floor (Guild Chest vs Iron Salvage Crate)
     const binX = x + 4;
     const binY = y + neckH - 4;
     const binW = width - 8;
     const binH = basketH;
 
-    const binGrad = ctx.createLinearGradient(binX, binY, binX + binW, binY);
-    binGrad.addColorStop(0, "#4a2e19");
-    binGrad.addColorStop(0.5, "#744c2b");
-    binGrad.addColorStop(1, "#3c2413");
+    if (isAccepted) {
+      // Guild tapestry catch chest with brass straps
+      const binGrad = ctx.createLinearGradient(binX, binY, binX + binW, binY);
+      binGrad.addColorStop(0, "#4f2d18");
+      binGrad.addColorStop(0.5, "#7d4a29");
+      binGrad.addColorStop(1, "#3b2011");
 
-    ctx.beginPath();
-    ctx.moveTo(binX, binY);
-    ctx.lineTo(binX + binW, binY);
-    ctx.lineTo(binX + binW - 8, binY + binH);
-    ctx.lineTo(binX + 8, binY + binH);
-    ctx.closePath();
-    ctx.fillStyle = binGrad;
-    ctx.fill();
-    ctx.strokeStyle = PALETTE.brassMid;
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    // Basket weave crosshatching
-    ctx.strokeStyle = "rgba(20, 10, 4, 0.45)";
-    ctx.lineWidth = 1.5;
-    for (let wy = binY + 14; wy < binY + binH - 6; wy += 12) {
       ctx.beginPath();
-      ctx.moveTo(binX + 6, wy);
-      ctx.lineTo(binX + binW - 6, wy);
+      ctx.moveTo(binX, binY);
+      ctx.lineTo(binX + binW, binY);
+      ctx.lineTo(binX + binW - 7, binY + binH);
+      ctx.lineTo(binX + 7, binY + binH);
+      ctx.closePath();
+      ctx.fillStyle = binGrad;
+      ctx.fill();
+      ctx.strokeStyle = PALETTE.brassBright;
+      ctx.lineWidth = 2;
       ctx.stroke();
-    }
-    for (let wx = binX + 18; wx < binX + binW - 14; wx += 18) {
+
+      // Gold vertical straps & basket weave
+      ctx.fillStyle = PALETTE.brassMid;
+      ctx.fillRect(binX + 16, binY + 4, 6, binH - 6);
+      ctx.fillRect(binX + binW - 22, binY + 4, 6, binH - 6);
+
+      ctx.strokeStyle = "rgba(24, 12, 5, 0.4)";
+      ctx.lineWidth = 1.5;
+      for (let wy = binY + 14; wy < binY + binH - 6; wy += 12) {
+        ctx.beginPath();
+        ctx.moveTo(binX + 6, wy);
+        ctx.lineTo(binX + binW - 6, wy);
+        ctx.stroke();
+      }
+    } else {
+      // Heavy iron-strapped wooden salvage crate
+      const crateGrad = ctx.createLinearGradient(binX, binY, binX + binW, binY);
+      crateGrad.addColorStop(0, "#26282c");
+      crateGrad.addColorStop(0.5, "#3d3129");
+      crateGrad.addColorStop(1, "#202226");
+
+      drawRoundedRect(ctx, binX + 2, binY, binW - 4, binH, 3);
+      ctx.fillStyle = crateGrad;
+      ctx.fill();
+      ctx.strokeStyle = PALETTE.ironLight;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Diagonal salvage crate brace & corner bolts
+      ctx.strokeStyle = PALETTE.ironLight;
+      ctx.lineWidth = 4;
       ctx.beginPath();
-      ctx.moveTo(wx, binY + 4);
-      ctx.lineTo(wx, binY + binH - 4);
+      ctx.moveTo(binX + 8, binY + 8);
+      ctx.lineTo(binX + binW - 8, binY + binH - 8);
       ctx.stroke();
+      drawRivet(ctx, binX + 10, binY + 12, 2.5);
+      drawRivet(ctx, binX + binW - 10, binY + binH - 12, 2.5);
     }
 
-    // Rim collar on basket top
+    // Top collar rim on catch container
     drawRoundedRect(ctx, binX - 3, binY - 4, binW + 6, 10, 4);
-    ctx.fillStyle = PALETTE.beamMid;
+    ctx.fillStyle = isAccepted ? PALETTE.beamMid : PALETTE.ironMid;
     ctx.fill();
-    ctx.strokeStyle = PALETTE.brassDark;
+    ctx.strokeStyle = isAccepted ? PALETTE.brassMid : PALETTE.copperMid;
     ctx.lineWidth = 1.5;
     ctx.stroke();
+
+    // Live Count Plaque mounted cleanly on the front of the catch bin
+    drawLabelPlaque(
+      ctx,
+      binX + 15,
+      binY + 22,
+      binW - 30,
+      21,
+      `COUNT: ${count}`,
+      10,
+      null,
+      isAccepted ? "#70e292" : "#ff8e72"
+    );
 
     ctx.restore();
   }
@@ -2835,6 +3009,12 @@
 
     ctx.save();
     ctx.globalAlpha = part.alpha;
+    if (part.rotation) {
+      const centerX = x + w / 2;
+      ctx.translate(centerX, cy);
+      ctx.rotate(part.rotation);
+      ctx.translate(-centerX, -cy);
+    }
 
     // Soft drop shadow on belt/platen beneath the part
     ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
