@@ -1,10 +1,11 @@
 /**
  * ============================================================================
- * Loom Caliper - Phase 2 & 3: Workshop Environment & Main Menu
+ * Loom Caliper - Phase 2, 3 & 4: Workshop, Main Menu & Game HUD
  * ============================================================================
  * Single-screen 1200x700 Canvas environment featuring:
- *  - Phase 3 Main Menu with Level Selection, How to Play, Settings, Sound
- *    toggle, and live animated tapestry workshop background
+ *  - Phase 3 Main Menu with Level Selection, How to Play, Settings & Sound
+ *  - Phase 4 Live Game HUD (score, countdown timer, accuracy, processed count,
+ *    target progress, level number & name, Pause/Resume, and Restart)
  *  - Wooden workshop walls, perspective planked floor, warm industrial lighting,
  *    decorative tapestry banners, textile threads, and mechanical drive systems
  *  - Left Side: Incoming parts entry hopper, incoming conveyor & animated rollers
@@ -27,9 +28,9 @@
   const DUST_MOTE_COUNT = 42;
 
   const LEVEL_SHIFTS = {
-    1: { id: 1, tag: "SHIFT I", name: "Apprentice Bench", speedMultiplier: 1.0 },
-    2: { id: 2, tag: "SHIFT II", name: "Guild Tapestry Loom", speedMultiplier: 1.25 },
-    3: { id: 3, tag: "SHIFT III", name: "Master Weaver's Rush", speedMultiplier: 1.5 },
+    1: { id: 1, tag: "SHIFT I", name: "Apprentice Bench", speedMultiplier: 1.0, durationSeconds: 120, targetQuota: 12 },
+    2: { id: 2, tag: "SHIFT II", name: "Guild Tapestry Loom", speedMultiplier: 1.25, durationSeconds: 105, targetQuota: 16 },
+    3: { id: 3, tag: "SHIFT III", name: "Master Weaver's Rush", speedMultiplier: 1.5, durationSeconds: 90, targetQuota: 20 },
   };
 
   // Caliper mechanical limits along the vertical scale rail
@@ -105,6 +106,15 @@
     audioCtx: null,
     ui: {},
 
+    // Phase 4: Live gameplay metrics & shift timer state
+    gameplay: {
+      score: 0,
+      timeRemaining: 120,
+      partsProcessed: 0,
+      correctCount: 0,
+      paused: false,
+    },
+
     // Interactive caliper node offsets relative to centerY
     caliper: {
       topOffset: -52,
@@ -167,7 +177,22 @@
       howToPanel: document.getElementById("howToPanel"),
       settingsPanel: document.getElementById("settingsPanel"),
       gameHud: document.getElementById("gameHud"),
-      hudLevelBadge: document.getElementById("hudLevelBadge"),
+      hudLevelNumber: document.getElementById("hudLevelNumber"),
+      hudLevelName: document.getElementById("hudLevelName"),
+      hudScore: document.getElementById("hudScore"),
+      hudTimer: document.getElementById("hudTimer"),
+      hudAccuracy: document.getElementById("hudAccuracy"),
+      hudProcessed: document.getElementById("hudProcessed"),
+      hudTargetText: document.getElementById("hudTargetText"),
+      hudTargetBar: document.getElementById("hudTargetBar"),
+      hudTargetBarWrap: document.getElementById("hudTargetBarWrap"),
+      btnHudPause: document.getElementById("btnHudPause"),
+      btnHudRestart: document.getElementById("btnHudRestart"),
+      pauseOverlay: document.getElementById("pauseOverlay"),
+      pauseSummary: document.getElementById("pauseSummary"),
+      btnPauseResume: document.getElementById("btnPauseResume"),
+      btnPauseRestart: document.getElementById("btnPauseRestart"),
+      btnPauseMenu: document.getElementById("btnPauseMenu"),
       menuSelectedShift: document.getElementById("menuSelectedShift"),
       controlsHint: document.getElementById("controlsHint"),
       btnPlay: document.getElementById("btnPlay"),
@@ -189,6 +214,7 @@
 
     state.ui.btnPlay.addEventListener("click", () => {
       playWorkshopSound("start");
+      resetShiftState();
       setScreen("playing");
     });
 
@@ -211,6 +237,31 @@
       toggleSound();
     });
 
+    state.ui.btnHudPause.addEventListener("click", () => {
+      state.ui.btnHudPause.blur();
+      togglePause();
+    });
+
+    state.ui.btnHudRestart.addEventListener("click", () => {
+      state.ui.btnHudRestart.blur();
+      playWorkshopSound("start");
+      restartShift();
+    });
+
+    state.ui.btnPauseResume.addEventListener("click", () => {
+      togglePause();
+    });
+
+    state.ui.btnPauseRestart.addEventListener("click", () => {
+      playWorkshopSound("start");
+      restartShift();
+    });
+
+    state.ui.btnPauseMenu.addEventListener("click", () => {
+      playWorkshopSound("click");
+      setScreen("menu");
+    });
+
     state.ui.btnHudSound.addEventListener("click", () => {
       toggleSound();
       state.canvas.focus();
@@ -223,6 +274,7 @@
 
     state.ui.btnStartSelectedLevel.addEventListener("click", () => {
       playWorkshopSound("start");
+      resetShiftState();
       setScreen("playing");
     });
 
@@ -266,6 +318,7 @@
     });
 
     selectLevel(state.selectedLevel);
+    resetShiftState();
     syncSettingsUI();
     setScreen("menu");
   }
@@ -284,11 +337,15 @@
 
     if (isMenu) {
       closeModals();
+      state.gameplay.paused = false;
+      state.ui.pauseOverlay.hidden = true;
       state.caliper.draggingNode = null;
       state.caliper.hoveredNode = null;
       state.diverter.hovered = false;
       state.canvas.style.cursor = "default";
     } else {
+      syncPauseUI();
+      updateHUD();
       state.canvas.focus();
     }
   }
@@ -319,8 +376,105 @@
 
     state.ui.menuSelectedShift.innerHTML =
       `Active Shift: <strong>${shift.tag} &mdash; ${shift.name}</strong>`;
-    state.ui.hudLevelBadge.textContent =
-      `${shift.tag} \u2022 ${shift.name.toUpperCase()}`;
+    updateHUD();
+  }
+
+  // --------------------------------------------------------------------------
+  // Phase 4: Gameplay HUD, Pause/Resume & Shift Restart
+  // --------------------------------------------------------------------------
+
+  /**
+   * Resets shift gameplay counters, timer, and mechanical bench positions.
+   */
+  function resetShiftState() {
+    const shift = LEVEL_SHIFTS[state.selectedLevel] || LEVEL_SHIFTS[1];
+    state.gameplay.score = 0;
+    state.gameplay.timeRemaining = shift.durationSeconds;
+    state.gameplay.partsProcessed = 0;
+    state.gameplay.correctCount = 0;
+    state.gameplay.paused = false;
+
+    state.caliper.topOffset = -52;
+    state.caliper.bottomOffset = 52;
+    state.caliper.draggingNode = null;
+    state.diverter.route = "upper";
+    state.diverter.angle = -0.46;
+
+    syncPauseUI();
+    updateHUD();
+  }
+
+  function restartShift() {
+    resetShiftState();
+    state.canvas.focus();
+  }
+
+  function togglePause() {
+    if (state.screen !== "playing") {
+      return;
+    }
+
+    state.gameplay.paused = !state.gameplay.paused;
+    if (state.gameplay.paused) {
+      state.caliper.draggingNode = null;
+    } else {
+      state.canvas.focus();
+    }
+
+    playWorkshopSound("click");
+    syncPauseUI();
+  }
+
+  function syncPauseUI() {
+    const paused = state.gameplay.paused;
+    state.ui.pauseOverlay.hidden = !paused;
+    state.ui.btnHudPause.textContent = paused ? "Resume" : "Pause";
+    state.ui.btnHudPause.setAttribute("aria-pressed", String(paused));
+
+    if (paused) {
+      const shift = LEVEL_SHIFTS[state.selectedLevel] || LEVEL_SHIFTS[1];
+      state.ui.pauseSummary.textContent =
+        `Level ${shift.id} (${shift.name}) \u2022 Score ${state.gameplay.score} \u2022 Time Left ${formatTime(state.gameplay.timeRemaining)}`;
+    }
+  }
+
+  /**
+   * Synchronizes all Phase 4 HUD elements directly from live game state.
+   */
+  function updateHUD() {
+    if (!state.ui.hudScore) {
+      return;
+    }
+
+    const shift = LEVEL_SHIFTS[state.selectedLevel] || LEVEL_SHIFTS[1];
+    const { score, timeRemaining, partsProcessed, correctCount } = state.gameplay;
+    const accuracy =
+      partsProcessed > 0 ? Math.round((correctCount / partsProcessed) * 100) : 0;
+    const targetPct = Math.min(
+      100,
+      Math.round((correctCount / shift.targetQuota) * 100)
+    );
+
+    state.ui.hudLevelNumber.textContent = `LEVEL ${shift.id}`;
+    state.ui.hudLevelName.textContent = shift.name;
+    state.ui.hudScore.textContent = String(score);
+    const formattedTime = formatTime(timeRemaining);
+    if (state.ui.hudTimer.textContent !== formattedTime) {
+      state.ui.hudTimer.textContent = formattedTime;
+    }
+    state.ui.hudTimer.classList.toggle("is-low", timeRemaining <= 15);
+    state.ui.hudAccuracy.textContent = `${accuracy}%`;
+    state.ui.hudProcessed.textContent = String(partsProcessed);
+    state.ui.hudTargetText.textContent = `${correctCount} / ${shift.targetQuota}`;
+    state.ui.hudTargetBar.style.width = `${targetPct}%`;
+    state.ui.hudTargetBarWrap.setAttribute("aria-valuenow", String(targetPct));
+  }
+
+  function formatTime(seconds) {
+    const clamped = Math.max(0, Math.ceil(seconds));
+    const mins = Math.floor(clamped / 60);
+    const secs = clamped % 60;
+    return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
   }
 
   function toggleSound() {
@@ -444,7 +598,7 @@
   }
 
   function handlePointerDown(event) {
-    if (state.screen !== "playing") {
+    if (state.screen !== "playing" || state.gameplay.paused) {
       return;
     }
 
@@ -465,7 +619,7 @@
   }
 
   function handlePointerMove(event) {
-    if (state.screen !== "playing") {
+    if (state.screen !== "playing" || state.gameplay.paused) {
       return;
     }
 
@@ -500,7 +654,7 @@
   }
 
   function handleWheel(event) {
-    if (state.screen !== "playing") {
+    if (state.screen !== "playing" || state.gameplay.paused) {
       return;
     }
 
@@ -522,6 +676,16 @@
     }
 
     if (state.screen !== "playing") {
+      return;
+    }
+
+    if (event.key === "p" || event.key === "P") {
+      event.preventDefault();
+      togglePause();
+      return;
+    }
+
+    if (state.gameplay.paused) {
       return;
     }
 
@@ -646,8 +810,20 @@
    * @param {number} dt - Delta time in seconds
    */
   function update(dt) {
+    if (state.screen === "playing" && state.gameplay.paused) {
+      return;
+    }
+
     const shift = LEVEL_SHIFTS[state.selectedLevel] || LEVEL_SHIFTS[1];
     const speedFactor = shift.speedMultiplier;
+
+    if (state.screen === "playing" && state.gameplay.timeRemaining > 0) {
+      state.gameplay.timeRemaining = Math.max(
+        0,
+        state.gameplay.timeRemaining - dt
+      );
+      updateHUD();
+    }
 
     state.elapsedTime += dt;
     state.beltOffset = (state.beltOffset + BELT_SPEED * speedFactor * dt) % 32;

@@ -18,10 +18,52 @@
         Your browser does not support the HTML5 Canvas element.
       </canvas>
 
-      <!-- In-Game Quick HUD (visible while playing) -->
-      <div class="game-hud" id="gameHud" hidden>
-        <div class="hud-badge" id="hudLevelBadge">SHIFT I &bull; APPRENTICE BENCH</div>
+      <!-- Phase 4: Gameplay Heads-Up Display (visible while playing) -->
+      <header class="game-hud" id="gameHud" aria-label="Workshop HUD" hidden>
+        <div class="hud-level-group">
+          <span class="hud-level-num" id="hudLevelNumber">LEVEL 1</span>
+          <strong class="hud-level-name" id="hudLevelName">Apprentice Bench</strong>
+        </div>
+
+        <div class="hud-stats" aria-live="polite">
+          <div class="hud-stat">
+            <span class="hud-label">Score</span>
+            <span class="hud-value" id="hudScore">0</span>
+          </div>
+
+          <div class="hud-stat">
+            <span class="hud-label">Time</span>
+            <span class="hud-value hud-timer" id="hudTimer">02:00</span>
+          </div>
+
+          <div class="hud-stat">
+            <span class="hud-label">Accuracy</span>
+            <span class="hud-value" id="hudAccuracy">0%</span>
+          </div>
+
+          <div class="hud-stat">
+            <span class="hud-label">Processed</span>
+            <span class="hud-value" id="hudProcessed">0</span>
+          </div>
+
+          <div class="hud-stat hud-stat-progress">
+            <div class="hud-progress-head">
+              <span class="hud-label">Target</span>
+              <span class="hud-value" id="hudTargetText">0 / 12</span>
+            </div>
+            <div class="hud-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="hudTargetBarWrap">
+              <div class="hud-progress-fill" id="hudTargetBar"></div>
+            </div>
+          </div>
+        </div>
+
         <div class="hud-actions">
+          <button type="button" class="hud-btn hud-btn-accent" id="btnHudPause" aria-pressed="false">
+            Pause
+          </button>
+          <button type="button" class="hud-btn" id="btnHudRestart">
+            Restart
+          </button>
           <button type="button" class="hud-btn" id="btnHudSound" aria-pressed="true">
             Sound: ON
           </button>
@@ -29,7 +71,23 @@
             Menu
           </button>
         </div>
-      </div>
+      </header>
+
+      <!-- Phase 4: Pause Overlay (shown when gameplay is paused) -->
+      <section class="pause-overlay" id="pauseOverlay" role="dialog" aria-modal="true" aria-labelledby="pauseHeading" hidden>
+        <div class="pause-card">
+          <span class="crest-emblem">WORKSHOP BENCH HALTED</span>
+          <h2 id="pauseHeading">Shift Paused</h2>
+          <p class="pause-summary" id="pauseSummary">
+            Adjustments frozen. Resume when ready to continue sorting.
+          </p>
+          <div class="pause-actions">
+            <button type="button" class="menu-btn menu-btn-primary" id="btnPauseResume">Resume</button>
+            <button type="button" class="menu-btn" id="btnPauseRestart">Restart Shift</button>
+            <button type="button" class="menu-btn" id="btnPauseMenu">Main Menu</button>
+          </div>
+        </div>
+      </section>
 
       <!-- Phase 3: Main Menu Overlay over Animated Workshop Canvas -->
       <section class="menu-overlay" id="menuOverlay" aria-label="Main Menu">
