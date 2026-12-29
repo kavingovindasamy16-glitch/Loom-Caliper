@@ -164,6 +164,7 @@
   const elUpgradesList = document.getElementById('upgrades-list');
 
   const btnPause = document.getElementById('btn-pause');
+  const btnRestart = document.getElementById('btn-restart');
   const btnMute = document.getElementById('btn-mute');
   const btnBuyWool = document.getElementById('buy-wool');
   const btnBuySilk = document.getElementById('buy-silk');
@@ -272,9 +273,15 @@
       if (state.levelSorted >= state.levelTarget) {
         state.levelComplete = true;
         state.paused = true;
-        elOverlayTitle.textContent = `Level ${state.level} Complete!`;
-        elOverlayMsg.textContent = `You sorted ${state.levelTarget} weaving parts accurately!`;
-        btnOverlayAction.textContent = 'Next Level';
+        if (state.level >= 2) {
+          elOverlayTitle.textContent = '🏆 You Win!';
+          elOverlayMsg.textContent = `Completed Level 2 (${state.levelTarget}/${state.levelTarget} sorted)! Final Score: ${state.score}`;
+          btnOverlayAction.textContent = 'Play Again (Restart)';
+        } else {
+          elOverlayTitle.textContent = `Level ${state.level} Complete!`;
+          elOverlayMsg.textContent = `You sorted ${state.levelTarget} weaving parts! Next: Level 2 (Target: 7 parts).`;
+          btnOverlayAction.textContent = 'Start Level 2';
+        }
         elLevelOverlay.classList.remove('hidden');
       } else {
         spawnIncomingPart();
@@ -295,9 +302,9 @@
       if (state.lives <= 0) {
         state.gameOver = true;
         state.paused = true;
-        elOverlayTitle.textContent = 'Out of Lives!';
-        elOverlayMsg.textContent = `Reached Level ${state.level} (${state.levelSorted}/${state.levelTarget} sorted).`;
-        btnOverlayAction.textContent = 'Retry Level';
+        elOverlayTitle.textContent = '❌ You Lose — Out of Lives!';
+        elOverlayMsg.textContent = `Level ${state.level} (${state.levelSorted}/${state.levelTarget} sorted). Score: ${state.score}`;
+        btnOverlayAction.textContent = 'Instant Restart';
         elLevelOverlay.classList.remove('hidden');
       } else {
         spawnIncomingPart();
@@ -309,16 +316,41 @@
 
   if (btnSortNarrow) btnSortNarrow.addEventListener('click', () => sortPart('narrow'));
   if (btnSortWide) btnSortWide.addEventListener('click', () => sortPart('wide'));
+  function restartGame() {
+    state.level = 1;
+    state.levelTarget = 5;
+    state.levelSorted = 0;
+    state.lives = 3;
+    state.timeLeft = 60;
+    state.score = 0;
+    state.partsMeasured = 0;
+    state.partQueue = [];
+    state.partSpawnTimer = 0;
+    state.levelComplete = false;
+    state.gameOver = false;
+    state.paused = false;
+    btnPause.textContent = '⏸';
+    elLevelOverlay.classList.add('hidden');
+    spawnIncomingPart();
+    updateHUD();
+  }
+
+  if (btnRestart) btnRestart.addEventListener('click', restartGame);
+
   if (btnOverlayAction) {
     btnOverlayAction.addEventListener('click', () => {
+      if (state.levelComplete && state.level >= 2) {
+        restartGame();
+        return;
+      }
       if (state.levelComplete) {
         state.level += 1;
-        state.levelTarget = 5 + (state.level - 1) * 2;
+        state.levelTarget = 7;
         state.lives = Math.min(3, state.lives + 1);
-        state.timeLeft = Math.max(40, 65 - state.level * 5);
+        state.timeLeft = 55;
       } else if (state.gameOver) {
-        state.lives = 3;
-        state.timeLeft = Math.max(40, 65 - state.level * 5);
+        restartGame();
+        return;
       }
       state.levelSorted = 0;
       state.levelComplete = false;
@@ -1311,9 +1343,9 @@
       if (state.timeLeft <= 0 && !state.gameOver && !state.levelComplete) {
         state.gameOver = true;
         state.paused = true;
-        elOverlayTitle.textContent = "Time's Up!";
+        elOverlayTitle.textContent = "⏱️ You Lose — Time's Up!";
         elOverlayMsg.textContent = `Level ${state.level}: Sorted ${state.levelSorted}/${state.levelTarget} parts. Score: ${state.score}`;
-        btnOverlayAction.textContent = 'Retry Level';
+        btnOverlayAction.textContent = 'Instant Restart';
         elLevelOverlay.classList.remove('hidden');
         updateHUD();
       } else {
