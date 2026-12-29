@@ -132,7 +132,7 @@
       { nx: 0.56, ny: 0.75, vx: -0.09, vy: 0.06, r: 17, rot: 1.2, jitter: 1.5 },
     ],
     lives: 3,
-    timeLeft: 60,
+    timeLeft: 600,
     score: 0,
     level: 1,
     levelSorted: 0,
@@ -317,9 +317,9 @@
         state.paused = true;
         const acc = Math.round((state.partsMeasured / Math.max(1, state.totalAttempts)) * 100);
         const eff = Math.min(100, Math.round(((state.levelSorted / Math.max(1, state.levelTarget)) * 70) + (state.timeLeft / 60) * 30));
-        if (state.level >= 4) {
+        if (state.level >= 5) {
           elOverlayTitle.textContent = '🏆 Grand Master Victory!';
-          elOverlayMsg.textContent = `Final Score: ${state.score} | Accuracy: ${acc}% | Efficiency: ${eff}%`;
+          elOverlayMsg.textContent = `Completed all 5 Levels! Final Score: ${state.score} | Accuracy: ${acc}% | Efficiency: ${eff}%`;
           btnOverlayAction.textContent = 'Play Again (Restart)';
         } else {
           const nextLvl = state.level + 1;
@@ -375,7 +375,7 @@
     state.wideSorted = 0;
     state.wideTarget = 2;
     state.lives = 3;
-    state.timeLeft = 60;
+    state.timeLeft = 600;
     state.score = 0;
     state.partsMeasured = 0;
     state.totalAttempts = 0;
@@ -395,7 +395,7 @@
 
   if (btnOverlayAction) {
     btnOverlayAction.addEventListener('click', () => {
-      if (state.levelComplete && state.level >= 4) {
+      if (state.levelComplete && state.level >= 5) {
         restartGame();
         return;
       }
@@ -405,7 +405,7 @@
         state.wideTarget = 2 + state.level;
         state.levelTarget = state.narrowTarget + state.wideTarget;
         state.lives = Math.min(3, state.lives + 1);
-        state.timeLeft = Math.max(45, 65 - state.level * 5);
+        state.timeLeft = 600;
         if (state.level >= 3 && state.obstacles.length < 3) {
           state.obstacles.push({ nx: 0.44, ny: 0.78, vx: 0.11, vy: -0.07, r: 17, rot: 0.5, jitter: 1.1 });
         }
@@ -537,7 +537,10 @@
       elLives.parentElement.classList.toggle('warning-pulse', state.lives === 1);
     }
     if (elTime) {
-      elTime.textContent = `${Math.ceil(state.timeLeft)}s`;
+      const totalSec = Math.ceil(state.timeLeft);
+      const mins = Math.floor(totalSec / 60);
+      const secs = String(totalSec % 60).padStart(2, '0');
+      elTime.textContent = `${mins}:${secs}`;
       elTime.parentElement.classList.toggle('warning-pulse', state.timeLeft <= 12 && state.timeLeft > 0);
     }
     if (elScore) elScore.textContent = state.score;
