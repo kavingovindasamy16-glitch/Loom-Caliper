@@ -124,6 +124,7 @@
     chuteFlash: null,
     partMeasured: false,
     partsMeasured: 0,
+    totalAttempts: 0,
     streak: 0,
     obstacleCooldown: 0,
     obstacles: [
@@ -275,6 +276,7 @@
       if (elPartHint) elPartHint.textContent = 'Measure accurately first (press Enter)!';
       return;
     }
+    state.totalAttempts += 1;
     const isNarrow = state.currentPart.targetMm < 75;
     const correct = (choice === 'narrow' && isNarrow) || (choice === 'wide' && !isNarrow);
     const chutes = getChuteRects();
@@ -313,16 +315,18 @@
       if (state.narrowSorted >= state.narrowTarget && state.wideSorted >= state.wideTarget) {
         state.levelComplete = true;
         state.paused = true;
+        const acc = Math.round((state.partsMeasured / Math.max(1, state.totalAttempts)) * 100);
+        const eff = Math.min(100, Math.round(((state.levelSorted / Math.max(1, state.levelTarget)) * 70) + (state.timeLeft / 60) * 30));
         if (state.level >= 4) {
           elOverlayTitle.textContent = '🏆 Grand Master Victory!';
-          elOverlayMsg.textContent = `Completed Level 4! Final Score: ${state.score} • Gold: ${state.gold}`;
+          elOverlayMsg.textContent = `Final Score: ${state.score} | Accuracy: ${acc}% | Efficiency: ${eff}%`;
           btnOverlayAction.textContent = 'Play Again (Restart)';
         } else {
           const nextLvl = state.level + 1;
-          const nextN = 2 + nextLvl;
-          const nextW = 1 + nextLvl;
+          const nextN = 3 + nextLvl;
+          const nextW = 2 + nextLvl;
           elOverlayTitle.textContent = `Level ${state.level} Complete!`;
-          elOverlayMsg.textContent = `All objectives met! Unlock Level ${nextLvl} (Narrow ${nextN}, Wide ${nextW}).`;
+          elOverlayMsg.textContent = `Score: ${state.score} | Accuracy: ${acc}% | Next: Level ${nextLvl} (N:${nextN}, W:${nextW})`;
           btnOverlayAction.textContent = `Start Level ${nextLvl}`;
         }
         elLevelOverlay.classList.remove('hidden');
@@ -346,8 +350,10 @@
       if (state.lives <= 0) {
         state.gameOver = true;
         state.paused = true;
-        elOverlayTitle.textContent = '❌ You Lose — Out of Lives!';
-        elOverlayMsg.textContent = `Level ${state.level} (${state.levelSorted}/${state.levelTarget} sorted). Score: ${state.score}`;
+        const acc = Math.round((state.partsMeasured / Math.max(1, state.totalAttempts)) * 100);
+        const eff = Math.round((state.levelSorted / Math.max(1, state.levelTarget)) * 100);
+        elOverlayTitle.textContent = '❌ Game Over — Out of Lives!';
+        elOverlayMsg.textContent = `Final Score: ${state.score} | Accuracy: ${acc}% | Efficiency: ${eff}%`;
         btnOverlayAction.textContent = 'Instant Restart';
         elLevelOverlay.classList.remove('hidden');
       } else {
@@ -372,6 +378,7 @@
     state.timeLeft = 60;
     state.score = 0;
     state.partsMeasured = 0;
+    state.totalAttempts = 0;
     state.streak = 0;
     state.partQueue = [];
     state.partSpawnTimer = 0;
@@ -1586,8 +1593,10 @@
       if (state.timeLeft <= 0 && !state.gameOver && !state.levelComplete) {
         state.gameOver = true;
         state.paused = true;
-        elOverlayTitle.textContent = "⏱️ You Lose — Time's Up!";
-        elOverlayMsg.textContent = `Level ${state.level}: Sorted ${state.levelSorted}/${state.levelTarget} parts. Score: ${state.score}`;
+        const acc = Math.round((state.partsMeasured / Math.max(1, state.totalAttempts)) * 100);
+        const eff = Math.round((state.levelSorted / Math.max(1, state.levelTarget)) * 100);
+        elOverlayTitle.textContent = "⏱️ Game Over — Time's Up!";
+        elOverlayMsg.textContent = `Final Score: ${state.score} | Accuracy: ${acc}% | Efficiency: ${eff}%`;
         btnOverlayAction.textContent = 'Instant Restart';
         elLevelOverlay.classList.remove('hidden');
         updateHUD();
