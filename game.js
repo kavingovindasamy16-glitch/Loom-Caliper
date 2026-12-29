@@ -124,6 +124,8 @@
     partMeasured: false,
     partsMeasured: 0,
     lives: 3,
+    timeLeft: 60,
+    score: 0,
     level: 1,
     levelSorted: 0,
     levelTarget: 5,
@@ -139,6 +141,8 @@
   const elRep = document.getElementById('res-rep');
   const elCaliperReadout = document.getElementById('caliper-readout');
   const elLives = document.getElementById('res-lives');
+  const elTime = document.getElementById('res-time');
+  const elScore = document.getElementById('res-score');
   const elLevelDisplay = document.getElementById('level-display');
   const elDay = document.getElementById('day-display');
   const elPartName = document.getElementById('part-name');
@@ -251,6 +255,7 @@
       state.gold += 20;
       state.wool += 2;
       state.rep += 2;
+      state.score += 100 * state.level;
       state.partsMeasured += 1;
       state.levelSorted += 1;
       state.chuteFlash = { side: choice, color: '#2ecc71', alpha: 1.0 };
@@ -310,8 +315,10 @@
         state.level += 1;
         state.levelTarget = 5 + (state.level - 1) * 2;
         state.lives = Math.min(3, state.lives + 1);
+        state.timeLeft = Math.max(40, 65 - state.level * 5);
       } else if (state.gameOver) {
         state.lives = 3;
+        state.timeLeft = Math.max(40, 65 - state.level * 5);
       }
       state.levelSorted = 0;
       state.levelComplete = false;
@@ -431,6 +438,8 @@
       elCaliperReadout.textContent = `${state.caliper.widthMm.toFixed(1)} mm`;
     }
     if (elLives) elLives.textContent = state.lives;
+    if (elTime) elTime.textContent = `${Math.ceil(state.timeLeft)}s`;
+    if (elScore) elScore.textContent = state.score;
     if (elLevelDisplay) {
       elLevelDisplay.textContent = `Lvl ${state.level} • ${state.levelSorted}/${state.levelTarget}`;
     }
@@ -1297,9 +1306,24 @@
         if (state.chuteFlash.alpha <= 0) state.chuteFlash = null;
       }
 
-      // Gradually increase incoming parts in queue
-      const maxQueue = Math.min(5, 1 + state.level);
-      const spawnInterval = Math.max(3.5, 9 - state.level * 1.1);
+      // Countdown timer
+      state.timeLeft = Math.max(0, state.timeLeft - dt);
+      if (state.timeLeft <= 0 && !state.gameOver && !state.levelComplete) {
+        state.gameOver = true;
+        state.paused = true;
+        elOverlayTitle.textContent = "Time's Up!";
+        elOverlayMsg.textContent = `Level ${state.level}: Sorted ${state.levelSorted}/${state.levelTarget} parts. Score: ${state.score}`;
+        btnOverlayAction.textContent = 'Retry Level';
+        elLevelOverlay.classList.remove('hidden');
+        updateHUD();
+      } else {
+        updateHUD();
+      }
+
+      // Gradually increase incoming parts in queue (faster supply speed over time & levels)
+      const maxQueue = Math.min(6, 1 + state.level);
+      const speedBoost = Math.min(2.5, state.partsMeasured * 0.15);
+      const spawnInterval = Math.max(2.5, 8.5 - state.level * 1.1 - speedBoost);
       state.partSpawnTimer += dt;
       if (state.partSpawnTimer >= spawnInterval) {
         state.partSpawnTimer = 0;
