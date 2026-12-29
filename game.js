@@ -114,6 +114,7 @@
       widthMm: 45.0, // 0.0 to 160.0 mm
       minMm: 0.0,
       maxMm: 160.0,
+      positionIdx: 0, // 0: Left, 1: Center, 2: Right
       dragging: false,
       dragOffsetPx: 0,
     },
@@ -197,9 +198,20 @@
 
   function createPartData() {
     const type = PART_TYPES[Math.floor(Math.random() * PART_TYPES.length)];
-    // Mix of general widths and subtle near-boundary widths (72.0 - 78.0 mm) to 0.1 mm precision
-    const nearBoundary = Math.random() < 0.45;
-    const rawMm = nearBoundary ? 72 + Math.random() * 6 : 22 + Math.random() * 106;
+    // Different part sizes: Tiny (12-35mm), Medium (45-85mm), Large (95-150mm)
+    const sizeRoll = Math.random();
+    let rawMm;
+    let partH;
+    if (sizeRoll < 0.3) {
+      rawMm = 12 + Math.random() * 23;
+      partH = 18;
+    } else if (sizeRoll < 0.7) {
+      rawMm = 45 + Math.random() * 40;
+      partH = 24;
+    } else {
+      rawMm = 95 + Math.random() * 55;
+      partH = 28;
+    }
     const widthMm = Math.round(rawMm * 10) / 10;
     const toleranceMm = state.level >= 3 ? 0.1 : state.level === 2 ? 0.2 : 0.3;
     return {
@@ -207,6 +219,7 @@
       color: type.color,
       border: type.border,
       targetMm: widthMm,
+      partH,
       toleranceMm,
     };
   }
@@ -217,6 +230,8 @@
     } else {
       state.currentPart = createPartData();
     }
+    // Shift caliper position across Left / Center / Right bench stations
+    state.caliper.positionIdx = (state.caliper.positionIdx + 1) % 3;
     state.partMeasured = false;
     if (btnSortNarrow) btnSortNarrow.disabled = true;
     if (btnSortWide) btnSortWide.disabled = true;
@@ -800,9 +815,10 @@
   function getCaliperGeometry() {
     const w = canvas.width;
     const h = canvas.height;
-    const barW = Math.min(440, w * 0.54);
+    const barW = Math.min(400, w * 0.48);
     const pxPerMm = (barW - 90) / state.caliper.maxMm;
-    const baseX = Math.max(36, w * 0.06);
+    const positions = [Math.max(36, w * 0.05), Math.max(60, w * 0.18), Math.max(90, w * 0.3)];
+    const baseX = positions[state.caliper.positionIdx % positions.length];
     const baseY = h * 0.81;
     const jawGapPx = state.caliper.widthMm * pxPerMm;
     const movableX = baseX + jawGapPx;
@@ -1322,7 +1338,7 @@
       const partW = state.currentPart.targetMm * pxPerMm;
       const partX = baseX;
       const partY = baseY + 18;
-      const partH = 24;
+      const partH = state.currentPart.partH || 24;
       ctx.fillStyle = state.currentPart.color;
       ctx.fillRect(partX, partY, partW, partH);
       ctx.strokeStyle = state.currentPart.border;
