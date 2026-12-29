@@ -70,6 +70,24 @@
 
       <!-- Right: Management & Orders Panel -->
       <aside class="control-panel">
+        <!-- Incoming Weaving Parts Inspection -->
+        <div class="panel-card">
+          <div class="panel-header">
+            <h2>📐 Part Inspection</h2>
+            <span id="part-status-badge" class="badge">Ready</span>
+          </div>
+          <div id="part-inspector" class="part-inspector">
+            <div class="part-meta">
+              <strong id="part-name">Oak Shuttle</strong>
+              <span id="part-hint" class="part-hint">Align caliper jaws to part edges</span>
+            </div>
+            <div class="part-actions">
+              <button id="btn-verify-part" class="small-btn">Measure (Enter)</button>
+              <button id="btn-next-part" class="small-btn secondary">Skip</button>
+            </div>
+          </div>
+        </div>
+
         <!-- Looms & Patterns -->
         <div class="panel-card">
           <div class="panel-header">

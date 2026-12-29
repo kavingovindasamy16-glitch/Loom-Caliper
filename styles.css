@@ -350,6 +350,45 @@ html, body {
   cursor: not-allowed;
 }
 
+.small-btn.secondary {
+  background: linear-gradient(180deg, #7c4d2f 0%, #56331e 100%);
+  color: var(--cream);
+  border: 1px solid #9c6642;
+}
+
+/* Part Inspector */
+.part-inspector {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  background: rgba(34, 19, 10, 0.65);
+  border: 1px solid #78492a;
+  border-radius: 8px;
+  padding: 8px;
+}
+
+.part-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.part-meta strong {
+  font-size: 13px;
+  color: var(--brass-bright);
+}
+
+.part-hint {
+  font-size: 11px;
+  color: #d1b698;
+}
+
+.part-actions {
+  display: flex;
+  gap: 5px;
+}
+
 /* Supply Grid */
 .supply-grid {
   display: grid;

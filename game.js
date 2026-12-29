@@ -117,6 +117,8 @@
       dragging: false,
       dragOffsetPx: 0,
     },
+    currentPart: null,
+    partsMeasured: 0,
   };
 
   // --- DOM Elements ---
@@ -127,6 +129,11 @@
   const elRep = document.getElementById('res-rep');
   const elCaliperReadout = document.getElementById('caliper-readout');
   const elDay = document.getElementById('day-display');
+  const elPartName = document.getElementById('part-name');
+  const elPartHint = document.getElementById('part-hint');
+  const elPartBadge = document.getElementById('part-status-badge');
+  const btnVerifyPart = document.getElementById('btn-verify-part');
+  const btnNextPart = document.getElementById('btn-next-part');
   const elLoomControls = document.getElementById('loom-controls');
   const elLoomBadge = document.getElementById('loom-count-badge');
   const elOrdersList = document.getElementById('orders-list');
@@ -140,7 +147,71 @@
   const btnBuyDye = document.getElementById('buy-dye');
   const btnBrewDye = document.getElementById('brew-dye');
 
-  // --- Helpers ---
+  // --- Incoming Weaving Parts ---
+  const PART_TYPES = [
+    { name: 'Oak Shuttle', color: '#a66d46', border: '#4a2b18' },
+    { name: 'Brass Reed', color: '#d4a345', border: '#5c3822' },
+    { name: 'Silk Bobbin', color: '#d97b93', border: '#6b273a' },
+    { name: 'Indigo Spool', color: '#33558b', border: '#1a2c4a' },
+    { name: 'Heddle Frame', color: '#7c4d2f', border: '#3b2213' },
+  ];
+
+  function spawnIncomingPart() {
+    const type = PART_TYPES[Math.floor(Math.random() * PART_TYPES.length)];
+    // Random width between 20.0 mm and 130.0 mm in 0.5 mm increments
+    const widthMm = Math.round((20 + Math.random() * 110) * 2) / 2;
+    state.currentPart = {
+      name: type.name,
+      color: type.color,
+      border: type.border,
+      targetMm: widthMm,
+    };
+    if (elPartName) elPartName.textContent = type.name;
+    if (elPartHint) elPartHint.textContent = 'Align caliper jaws to part edges';
+    if (elPartBadge) elPartBadge.textContent = `Measured: ${state.partsMeasured}`;
+  }
+
+  function verifyPartMeasurement() {
+    if (!state.currentPart) return;
+    const diff = Math.abs(state.caliper.widthMm - state.currentPart.targetMm);
+    const cal = getCaliperGeometry();
+    const cx = cal.baseX + (state.currentPart.targetMm * cal.pxPerMm) / 2;
+    const cy = cal.baseY + 26;
+
+    if (diff <= 0.5) {
+      const goldReward = diff <= 0.2 ? 25 : 16;
+      const repReward = diff <= 0.2 ? 2 : 1;
+      state.gold += goldReward;
+      state.wool += 2;
+      state.rep += repReward;
+      state.partsMeasured += 1;
+      playTone(698, 0.08, 'triangle', 0.07);
+      setTimeout(() => playTone(880, 0.12, 'triangle', 0.07), 70);
+      spawnFloatingText(
+        cx,
+        cy - 30,
+        `${diff <= 0.2 ? 'Perfect!' : 'Accurate!'} +${goldReward}🪙 +2🐑`,
+        '#7dffb3'
+      );
+      spawnSparkles(cx, cy, '#7dffb3', 10);
+      spawnIncomingPart();
+      updateHUD();
+      renderLoomControls();
+    } else {
+      playTone(190, 0.1, 'sawtooth', 0.05);
+      const dirHint = state.caliper.widthMm < state.currentPart.targetMm ? 'Too narrow' : 'Too wide';
+      if (elPartHint) elPartHint.textContent = `${dirHint} (off by ${diff.toFixed(1)} mm)`;
+      spawnFloatingText(cx, cy - 30, `${dirHint}!`, '#ff8a8a');
+    }
+  }
+
+  if (btnVerifyPart) btnVerifyPart.addEventListener('click', verifyPartMeasurement);
+  if (btnNextPart) {
+    btnNextPart.addEventListener('click', () => {
+      spawnIncomingPart();
+      playTone(320, 0.05);
+    });
+  }
   function getPattern(id) {
     return PATTERNS.find((p) => p.id === id) || PATTERNS[0];
   }
@@ -548,6 +619,9 @@
     } else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
       e.preventDefault();
       setCaliperWidth(state.caliper.widthMm + step);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      verifyPartMeasurement();
     }
   });
 
@@ -792,6 +866,23 @@
     const { baseX, baseY, barW, pxPerMm, movableX } = getCaliperGeometry();
     ctx.save();
 
+    // Incoming Weaving Part positioned between the jaws
+    if (state.currentPart) {
+      const partW = state.currentPart.targetMm * pxPerMm;
+      const partX = baseX;
+      const partY = baseY + 18;
+      const partH = 24;
+      ctx.fillStyle = state.currentPart.color;
+      ctx.fillRect(partX, partY, partW, partH);
+      ctx.strokeStyle = state.currentPart.border;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(partX, partY, partW, partH);
+
+      // Subtle wood/bobbin detail
+      ctx.fillStyle = 'rgba(255,255,255,0.18)';
+      ctx.fillRect(partX + 3, partY + 3, Math.max(0, partW - 6), 5);
+    }
+
     // Main Brass Scale Bar
     const barGrad = ctx.createLinearGradient(0, baseY - 12, 0, baseY + 14);
     barGrad.addColorStop(0, '#f2c96b');
@@ -1014,6 +1105,7 @@
   }
 
   // --- Init ---
+  spawnIncomingPart();
   generateOrder();
   generateOrder();
   updateHUD();
