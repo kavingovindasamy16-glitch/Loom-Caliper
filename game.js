@@ -293,14 +293,17 @@
       if (state.narrowSorted >= state.narrowTarget && state.wideSorted >= state.wideTarget) {
         state.levelComplete = true;
         state.paused = true;
-        if (state.level >= 2) {
-          elOverlayTitle.textContent = '🏆 You Win!';
-          elOverlayMsg.textContent = `Completed Level 2 (Narrow ${state.narrowSorted}/${state.narrowTarget}, Wide ${state.wideSorted}/${state.wideTarget})! Final Score: ${state.score}`;
+        if (state.level >= 4) {
+          elOverlayTitle.textContent = '🏆 Grand Master Victory!';
+          elOverlayMsg.textContent = `Completed Level 4! Final Score: ${state.score} • Gold: ${state.gold}`;
           btnOverlayAction.textContent = 'Play Again (Restart)';
         } else {
+          const nextLvl = state.level + 1;
+          const nextN = 2 + nextLvl;
+          const nextW = 1 + nextLvl;
           elOverlayTitle.textContent = `Level ${state.level} Complete!`;
-          elOverlayMsg.textContent = `Balanced targets met! Next: Level 2 (Narrow 4, Wide 3).`;
-          btnOverlayAction.textContent = 'Start Level 2';
+          elOverlayMsg.textContent = `All objectives met! Unlock Level ${nextLvl} (Narrow ${nextN}, Wide ${nextW}).`;
+          btnOverlayAction.textContent = `Start Level ${nextLvl}`;
         }
         elLevelOverlay.classList.remove('hidden');
       } else {
@@ -365,17 +368,17 @@
 
   if (btnOverlayAction) {
     btnOverlayAction.addEventListener('click', () => {
-      if (state.levelComplete && state.level >= 2) {
+      if (state.levelComplete && state.level >= 4) {
         restartGame();
         return;
       }
       if (state.levelComplete) {
         state.level += 1;
-        state.levelTarget = 7;
-        state.narrowTarget = 4;
-        state.wideTarget = 3;
+        state.narrowTarget = 2 + state.level;
+        state.wideTarget = 1 + state.level;
+        state.levelTarget = state.narrowTarget + state.wideTarget;
         state.lives = Math.min(3, state.lives + 1);
-        state.timeLeft = 55;
+        state.timeLeft = Math.max(45, 65 - state.level * 5);
       } else if (state.gameOver) {
         restartGame();
         return;
