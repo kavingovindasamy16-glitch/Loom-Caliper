@@ -125,6 +125,10 @@
     partsMeasured: 0,
     streak: 0,
     obstacleCooldown: 0,
+    obstacles: [
+      { nx: 0.28, ny: 0.69, vx: 0.08, vy: 0.04, r: 16, rot: 0 },
+      { nx: 0.56, ny: 0.75, vx: -0.07, vy: 0.05, r: 17, rot: 1.2 },
+    ],
     lives: 3,
     timeLeft: 60,
     score: 0,
@@ -749,10 +753,12 @@
   function getObstacleRects() {
     const w = canvas.width;
     const h = canvas.height;
-    return [
-      { x: w * 0.28, y: h * 0.69, r: 16 },
-      { x: w * 0.56, y: h * 0.72, r: 17 },
-    ];
+    return state.obstacles.map((o) => ({
+      x: o.nx * w,
+      y: o.ny * h,
+      r: o.r,
+      rot: o.rot,
+    }));
   }
 
   function checkObstacleHit(mx, my) {
@@ -1165,7 +1171,7 @@
       ctx.lineWidth = 2.2;
       for (let i = 0; i < 4; i++) {
         ctx.beginPath();
-        ctx.ellipse(obs.x, obs.y, obs.r - 2, obs.r * 0.45, (i * Math.PI) / 4, 0, Math.PI * 2);
+        ctx.ellipse(obs.x, obs.y, obs.r - 2, obs.r * 0.45, obs.rot + (i * Math.PI) / 4, 0, Math.PI * 2);
         ctx.stroke();
       }
       ctx.fillStyle = '#ff9f43';
@@ -1276,7 +1282,7 @@
       ctx.lineWidth = 2.2;
       for (let i = 0; i < 4; i++) {
         ctx.beginPath();
-        ctx.ellipse(obs.x, obs.y, obs.r - 2, obs.r * 0.45, (i * Math.PI) / 4, 0, Math.PI * 2);
+        ctx.ellipse(obs.x, obs.y, obs.r - 2, obs.r * 0.45, obs.rot + (i * Math.PI) / 4, 0, Math.PI * 2);
         ctx.stroke();
       }
       ctx.fillStyle = '#ff9f43';
@@ -1475,7 +1481,7 @@
       ctx.lineWidth = 2.2;
       for (let i = 0; i < 4; i++) {
         ctx.beginPath();
-        ctx.ellipse(obs.x, obs.y, obs.r - 2, obs.r * 0.45, (i * Math.PI) / 4, 0, Math.PI * 2);
+        ctx.ellipse(obs.x, obs.y, obs.r - 2, obs.r * 0.45, obs.rot + (i * Math.PI) / 4, 0, Math.PI * 2);
         ctx.stroke();
       }
       ctx.fillStyle = '#ff9f43';
@@ -1517,6 +1523,21 @@
       if (state.obstacleCooldown > 0) {
         state.obstacleCooldown = Math.max(0, state.obstacleCooldown - dt);
       }
+
+      // Animate moving tangled warp thread obstacles across the working area
+      state.obstacles.forEach((o) => {
+        o.nx += o.vx * dt;
+        o.ny += o.vy * dt;
+        o.rot += dt * 1.8;
+        if (o.nx < 0.12 || o.nx > 0.88) {
+          o.vx *= -1;
+          o.nx = Math.max(0.12, Math.min(0.88, o.nx));
+        }
+        if (o.ny < 0.62 || o.ny > 0.88) {
+          o.vy *= -1;
+          o.ny = Math.max(0.62, Math.min(0.88, o.ny));
+        }
+      });
 
       // Countdown timer
       state.timeLeft = Math.max(0, state.timeLeft - dt);
