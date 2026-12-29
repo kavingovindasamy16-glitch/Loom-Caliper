@@ -118,6 +118,7 @@
       dragOffsetPx: 0,
     },
     currentPart: null,
+    partMeasured: false,
     partsMeasured: 0,
     lives: 3,
     level: 1,
@@ -138,6 +139,7 @@
   const elLevelDisplay = document.getElementById('level-display');
   const elDay = document.getElementById('day-display');
   const elPartName = document.getElementById('part-name');
+  const elPartTolerance = document.getElementById('part-tolerance');
   const elPartHint = document.getElementById('part-hint');
   const elPartBadge = document.getElementById('part-status-badge');
   const btnVerifyPart = document.getElementById('btn-verify-part');
@@ -171,49 +173,49 @@
 
   function spawnIncomingPart() {
     const type = PART_TYPES[Math.floor(Math.random() * PART_TYPES.length)];
-    // Random width between 20.0 mm and 130.0 mm in 0.5 mm increments
-    const widthMm = Math.round((20 + Math.random() * 110) * 2) / 2;
+    // Mix of general widths and subtle near-boundary widths (72.0 - 78.0 mm) to 0.1 mm precision
+    const nearBoundary = Math.random() < 0.45;
+    const rawMm = nearBoundary ? 72 + Math.random() * 6 : 22 + Math.random() * 106;
+    const widthMm = Math.round(rawMm * 10) / 10;
+    const toleranceMm = state.level >= 3 ? 0.2 : state.level === 2 ? 0.3 : 0.5;
+
     state.currentPart = {
       name: type.name,
       color: type.color,
       border: type.border,
       targetMm: widthMm,
+      toleranceMm,
     };
+    state.partMeasured = false;
+    if (btnSortNarrow) btnSortNarrow.disabled = true;
+    if (btnSortWide) btnSortWide.disabled = true;
     if (elPartName) elPartName.textContent = type.name;
-    if (elPartHint) elPartHint.textContent = 'Align caliper jaws to part edges';
+    if (elPartTolerance) elPartTolerance.textContent = `Tolerance: ±${toleranceMm.toFixed(1)} mm`;
+    if (elPartHint) elPartHint.textContent = 'Measure accurately before sorting';
     if (elPartBadge) elPartBadge.textContent = `Measured: ${state.partsMeasured}`;
   }
 
   function verifyPartMeasurement() {
-    if (!state.currentPart) return;
+    if (!state.currentPart || state.partMeasured) return;
     const diff = Math.abs(state.caliper.widthMm - state.currentPart.targetMm);
     const cal = getCaliperGeometry();
     const cx = cal.baseX + (state.currentPart.targetMm * cal.pxPerMm) / 2;
     const cy = cal.baseY + 26;
 
-    if (diff <= 0.5) {
-      const goldReward = diff <= 0.2 ? 25 : 16;
-      const repReward = diff <= 0.2 ? 2 : 1;
-      state.gold += goldReward;
-      state.wool += 2;
-      state.rep += repReward;
-      state.partsMeasured += 1;
+    if (diff <= state.currentPart.toleranceMm) {
+      state.partMeasured = true;
+      if (btnSortNarrow) btnSortNarrow.disabled = false;
+      if (btnSortWide) btnSortWide.disabled = false;
       playTone(698, 0.08, 'triangle', 0.07);
-      setTimeout(() => playTone(880, 0.12, 'triangle', 0.07), 70);
-      spawnFloatingText(
-        cx,
-        cy - 30,
-        `${diff <= 0.2 ? 'Perfect!' : 'Accurate!'} +${goldReward}🪙 +2🐑`,
-        '#7dffb3'
-      );
-      spawnSparkles(cx, cy, '#7dffb3', 10);
-      spawnIncomingPart();
-      updateHUD();
-      renderLoomControls();
+      if (elPartHint) elPartHint.textContent = 'Measured! Now sort into Narrow or Wide Chute';
+      spawnFloatingText(cx, cy - 30, 'Measured! Now Sort →', '#7dffb3');
+      spawnSparkles(cx, cy, '#7dffb3', 8);
     } else {
       playTone(190, 0.1, 'sawtooth', 0.05);
       const dirHint = state.caliper.widthMm < state.currentPart.targetMm ? 'Too narrow' : 'Too wide';
-      if (elPartHint) elPartHint.textContent = `${dirHint} (off by ${diff.toFixed(1)} mm)`;
+      if (elPartHint) {
+        elPartHint.textContent = `${dirHint} (off by ${diff.toFixed(1)} mm, need ±${state.currentPart.toleranceMm.toFixed(1)})`;
+      }
       spawnFloatingText(cx, cy - 30, `${dirHint}!`, '#ff8a8a');
     }
   }
@@ -222,6 +224,11 @@
 
   function sortPart(choice) {
     if (!state.currentPart || state.levelComplete || state.gameOver) return;
+    if (!state.partMeasured) {
+      playTone(180, 0.08, 'sawtooth', 0.04);
+      if (elPartHint) elPartHint.textContent = 'Measure accurately first (press Enter)!';
+      return;
+    }
     const isNarrow = state.currentPart.targetMm < 75;
     const correct = (choice === 'narrow' && isNarrow) || (choice === 'wide' && !isNarrow);
     const chutes = getChuteRects();
