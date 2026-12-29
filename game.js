@@ -123,6 +123,7 @@
     chuteFlash: null,
     partMeasured: false,
     partsMeasured: 0,
+    streak: 0,
     lives: 3,
     timeLeft: 60,
     score: 0,
@@ -154,6 +155,11 @@
   const elPartTolerance = document.getElementById('part-tolerance');
   const elPartHint = document.getElementById('part-hint');
   const elPartBadge = document.getElementById('part-status-badge');
+  const elSupplyText = document.getElementById('supply-meter-text');
+  const elSupplyFill = document.getElementById('supply-meter-fill');
+  const elProdText = document.getElementById('prod-meter-text');
+  const elProdFill = document.getElementById('prod-meter-fill');
+  const elStreakBadge = document.getElementById('streak-badge');
   const btnVerifyPart = document.getElementById('btn-verify-part');
   const btnSortNarrow = document.getElementById('btn-sort-narrow');
   const btnSortWide = document.getElementById('btn-sort-wide');
@@ -257,10 +263,13 @@
     const cy = targetChute.y + 10;
 
     if (correct) {
-      state.gold += 20;
+      state.streak += 1;
+      const streakBonus = state.streak >= 2 ? (state.streak - 1) * 50 : 0;
+      const goldBonus = state.streak >= 2 ? 5 : 0;
+      state.gold += 20 + goldBonus;
       state.wool += 2;
       state.rep += 2;
-      state.score += 100 * state.level;
+      state.score += 100 * state.level + streakBonus;
       state.partsMeasured += 1;
       state.levelSorted += 1;
       if (isNarrow) {
@@ -276,7 +285,8 @@
       }
       playTone(587, 0.08, 'triangle', 0.07);
       setTimeout(() => playTone(880, 0.12, 'triangle', 0.07), 65);
-      spawnFloatingText(cx, cy - 15, 'Sorted! +20🪙 +2🐑', '#2ecc71');
+      const bonusLabel = streakBonus > 0 ? ` 🔥+${streakBonus}` : '';
+      spawnFloatingText(cx, cy - 15, `Sorted! +${20 + goldBonus}🪙${bonusLabel}`, '#2ecc71');
       spawnSparkles(cx, cy, '#2ecc71', 12);
 
       if (state.narrowSorted >= state.narrowTarget && state.wideSorted >= state.wideTarget) {
@@ -296,6 +306,7 @@
         spawnIncomingPart();
       }
     } else {
+      state.streak = 0;
       state.lives = Math.max(0, state.lives - 1);
       state.chuteFlash = { side: choice, color: '#e74c3c', alpha: 1.0 };
       if (elPartInspector) {
@@ -337,6 +348,7 @@
     state.timeLeft = 60;
     state.score = 0;
     state.partsMeasured = 0;
+    state.streak = 0;
     state.partQueue = [];
     state.partSpawnTimer = 0;
     state.levelComplete = false;
@@ -492,6 +504,13 @@
     if (elLevelDisplay) {
       elLevelDisplay.textContent = `Lvl ${state.level} • N:${state.narrowSorted}/${state.narrowTarget} W:${state.wideSorted}/${state.wideTarget}`;
     }
+    const maxQueue = Math.min(6, 1 + state.level);
+    if (elSupplyText) elSupplyText.textContent = `${state.partQueue.length}/${maxQueue}`;
+    if (elSupplyFill) elSupplyFill.style.width = `${Math.min(100, (state.partQueue.length / maxQueue) * 100)}%`;
+    const prodPct = Math.min(100, Math.round((state.levelSorted / state.levelTarget) * 100));
+    if (elProdText) elProdText.textContent = `${prodPct}%`;
+    if (elProdFill) elProdFill.style.width = `${prodPct}%`;
+    if (elStreakBadge) elStreakBadge.textContent = `🔥 ${state.streak}x`;
     elDay.textContent = `Day ${state.day}`;
 
     btnBuyWool.disabled = state.gold < 15;
@@ -1401,8 +1420,8 @@
 
       // Gradually increase incoming parts in queue (faster supply speed over time & levels)
       const maxQueue = Math.min(6, 1 + state.level);
-      const speedBoost = Math.min(2.5, state.partsMeasured * 0.15);
-      const spawnInterval = Math.max(2.5, 8.5 - state.level * 1.1 - speedBoost);
+      const speedBoost = Math.min(3.0, state.partsMeasured * 0.2);
+      const spawnInterval = Math.max(1.8, 6.5 - state.level * 1.2 - speedBoost);
       state.partSpawnTimer += dt;
       if (state.partSpawnTimer >= spawnInterval) {
         state.partSpawnTimer = 0;

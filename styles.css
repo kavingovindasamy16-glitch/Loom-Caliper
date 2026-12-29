@@ -379,6 +379,44 @@ html, body {
   box-shadow: 0 0 12px rgba(231, 76, 60, 0.6);
 }
 
+/* Supply & Production Meters */
+.meters-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 7px;
+}
+
+.meter-box {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.meter-label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  color: #e3cbb0;
+  font-weight: 600;
+}
+
+.supply-fill {
+  background: linear-gradient(90deg, #33558b, #63b3ed);
+}
+
+.prod-fill {
+  background: linear-gradient(90deg, #2e7d5b, #63d297);
+}
+
+.streak-badge {
+  border-color: #f2c96b;
+  color: #f2c96b;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
 .part-meta {
   display: flex;
   flex-direction: column;
