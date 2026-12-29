@@ -269,12 +269,13 @@
 
     if (correct) {
       state.streak += 1;
+      const multiplier = Math.min(5, 1 + Math.floor(state.streak / 2));
       const streakBonus = state.streak >= 2 ? (state.streak - 1) * 50 : 0;
       const goldBonus = state.streak >= 2 ? 5 : 0;
       state.gold += 20 + goldBonus;
       state.wool += 2;
       state.rep += 2;
-      state.score += 100 * state.level + streakBonus;
+      state.score += (100 * state.level + streakBonus) * multiplier;
       state.partsMeasured += 1;
       state.levelSorted += 1;
       if (isNarrow) {
@@ -378,11 +379,14 @@
       }
       if (state.levelComplete) {
         state.level += 1;
-        state.narrowTarget = 2 + state.level;
-        state.wideTarget = 1 + state.level;
+        state.narrowTarget = 3 + state.level;
+        state.wideTarget = 2 + state.level;
         state.levelTarget = state.narrowTarget + state.wideTarget;
         state.lives = Math.min(3, state.lives + 1);
         state.timeLeft = Math.max(45, 65 - state.level * 5);
+        if (state.level >= 3 && state.obstacles.length < 3) {
+          state.obstacles.push({ nx: 0.44, ny: 0.78, vx: 0.09, vy: -0.06, r: 17, rot: 0.5 });
+        }
       } else if (state.gameOver) {
         restartGame();
         return;
@@ -506,8 +510,14 @@
     if (elCaliperReadout) {
       elCaliperReadout.textContent = `${state.caliper.widthMm.toFixed(1)} mm`;
     }
-    if (elLives) elLives.textContent = state.lives;
-    if (elTime) elTime.textContent = `${Math.ceil(state.timeLeft)}s`;
+    if (elLives) {
+      elLives.textContent = state.lives;
+      elLives.parentElement.classList.toggle('warning-pulse', state.lives === 1);
+    }
+    if (elTime) {
+      elTime.textContent = `${Math.ceil(state.timeLeft)}s`;
+      elTime.parentElement.classList.toggle('warning-pulse', state.timeLeft <= 12 && state.timeLeft > 0);
+    }
     if (elScore) elScore.textContent = state.score;
     if (elLevelDisplay) {
       elLevelDisplay.textContent = `Lvl ${state.level} • N:${state.narrowSorted}/${state.narrowTarget} W:${state.wideSorted}/${state.wideTarget}`;
@@ -518,7 +528,8 @@
     const prodPct = Math.min(100, Math.round((state.levelSorted / state.levelTarget) * 100));
     if (elProdText) elProdText.textContent = `${prodPct}%`;
     if (elProdFill) elProdFill.style.width = `${prodPct}%`;
-    if (elStreakBadge) elStreakBadge.textContent = `🔥 ${state.streak}x`;
+    const multiplier = Math.min(5, 1 + Math.floor(state.streak / 2));
+    if (elStreakBadge) elStreakBadge.textContent = `🔥 ${state.streak}x (${multiplier}x)`;
     elDay.textContent = `Day ${state.day}`;
 
     btnBuyWool.disabled = state.gold < 15;
