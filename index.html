@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Loom Caliper — Tapestry Weaving Loft</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- Top Wooden Beam HUD -->
+    <header class="hud-bar">
+      <div class="brand">
+        <span class="brand-icon">🧶</span>
+        <div>
+          <h1>Loom Caliper</h1>
+          <span class="subtitle">Tapestry Weaving Loft</span>
+        </div>
+      </div>
+
+      <div class="resources">
+        <div class="res-pill" title="Gold Coins">
+          <span class="res-icon">🪙</span>
+          <span class="res-label">Gold</span>
+          <span id="res-gold" class="res-val">120</span>
+        </div>
+        <div class="res-pill" title="Raw Wool">
+          <span class="res-icon">🐑</span>
+          <span class="res-label">Wool</span>
+          <span id="res-wool" class="res-val">18</span>
+        </div>
+        <div class="res-pill" title="Fine Silk">
+          <span class="res-icon">✨</span>
+          <span class="res-label">Silk</span>
+          <span id="res-silk" class="res-val">6</span>
+        </div>
+        <div class="res-pill" title="Natural Dye">
+          <span class="res-icon">🎨</span>
+          <span class="res-label">Dye</span>
+          <span id="res-dye" class="res-val">12</span>
+        </div>
+        <div class="res-pill rep" title="Loft Reputation">
+          <span class="res-icon">⭐</span>
+          <span class="res-label">Rep</span>
+          <span id="res-rep" class="res-val">0</span>
+        </div>
+      </div>
+
+      <div class="hud-controls">
+        <span id="day-display" class="day-badge">Day 1</span>
+        <button id="btn-pause" class="wood-btn" title="Pause / Resume">⏸</button>
+        <button id="btn-mute" class="wood-btn" title="Toggle Sound">🔊</button>
+      </div>
+    </header>
+
+    <!-- Main Single-Screen Workspace -->
+    <main class="loft-main">
+      <!-- Left: Interactive HTML5 Canvas -->
+      <section class="canvas-stage">
+        <canvas id="loft-canvas"></canvas>
+        <div class="canvas-hint">
+          💡 Click any <strong>Loom</strong> to throw the shuttle faster, or click <strong>Dye Vats</strong> to stir pigment!
+        </div>
+      </section>
+
+      <!-- Right: Management & Orders Panel -->
+      <aside class="control-panel">
+        <!-- Looms & Patterns -->
+        <div class="panel-card">
+          <div class="panel-header">
+            <h2>🪵 Looms &amp; Patterns</h2>
+            <span id="loom-count-badge" class="badge">1 / 3 Active</span>
+          </div>
+          <div id="loom-controls" class="loom-list"></div>
+        </div>
+
+        <!-- Supply & Dye Market -->
+        <div class="panel-card">
+          <div class="panel-header">
+            <h2>🧺 Loft Supplies</h2>
+          </div>
+          <div class="supply-grid">
+            <button id="buy-wool" class="action-btn">
+              <span>🐑 +6 Wool</span>
+              <span class="cost">15 🪙</span>
+            </button>
+            <button id="buy-silk" class="action-btn">
+              <span>✨ +4 Silk</span>
+              <span class="cost">28 🪙</span>
+            </button>
+            <button id="buy-dye" class="action-btn">
+              <span>🎨 +5 Dye</span>
+              <span class="cost">18 🪙</span>
+            </button>
+            <button id="brew-dye" class="action-btn accent">
+              <span>🫧 Brew Dye</span>
+              <span class="cost">Free (Cooldown)</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Patron Orders -->
+        <div class="panel-card orders-card">
+          <div class="panel-header">
+            <h2>📜 Patron Orders</h2>
+            <span id="orders-badge" class="badge">0 / 3</span>
+          </div>
+          <div id="orders-list" class="orders-list"></div>
+        </div>
+
+        <!-- Loft Upgrades -->
+        <div class="panel-card">
+          <div class="panel-header">
+            <h2>⚙️ Loft Upgrades</h2>
+          </div>
+          <div id="upgrades-list" class="upgrades-list"></div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
