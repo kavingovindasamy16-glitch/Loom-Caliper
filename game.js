@@ -124,6 +124,7 @@
     partMeasured: false,
     partsMeasured: 0,
     streak: 0,
+    obstacleCooldown: 0,
     lives: 3,
     timeLeft: 60,
     score: 0,
@@ -742,6 +743,40 @@
     };
   }
 
+  function getObstacleRects() {
+    const w = canvas.width;
+    const h = canvas.height;
+    return [
+      { x: w * 0.28, y: h * 0.69, r: 16 },
+      { x: w * 0.56, y: h * 0.72, r: 17 },
+    ];
+  }
+
+  function checkObstacleHit(mx, my) {
+    if (state.obstacleCooldown > 0 || state.paused || state.gameOver || state.levelComplete) return false;
+    for (const obs of getObstacleRects()) {
+      if (Math.hypot(mx - obs.x, my - obs.y) <= obs.r) {
+        state.obstacleCooldown = 0.9;
+        state.lives = Math.max(0, state.lives - 1);
+        state.streak = 0;
+        playTone(150, 0.18, 'sawtooth', 0.08);
+        spawnFloatingText(obs.x, obs.y - 20, 'Tangled Thread! -1 ❤️', '#e74c3c');
+        spawnSparkles(obs.x, obs.y, '#e74c3c', 8);
+        if (state.lives <= 0) {
+          state.gameOver = true;
+          state.paused = true;
+          elOverlayTitle.textContent = '❌ You Lose — Tangled!';
+          elOverlayMsg.textContent = `Touched warp thread obstacles! Score: ${state.score}`;
+          btnOverlayAction.textContent = 'Instant Restart';
+          elLevelOverlay.classList.remove('hidden');
+        }
+        updateHUD();
+        return true;
+      }
+    }
+    return false;
+  }
+
   function getCaliperGeometry() {
     const w = canvas.width;
     const h = canvas.height;
@@ -790,6 +825,7 @@
     const cal = getCaliperGeometry();
 
     if (state.caliper.dragging) {
+      checkObstacleHit(mx, my);
       const targetX = mx - state.caliper.dragOffsetPx;
       const newMm = (targetX - cal.baseX) / cal.pxPerMm;
       setCaliperWidth(newMm);
@@ -1113,6 +1149,30 @@
     });
   }
 
+  function drawTangledThreads() {
+    getObstacleRects().forEach((obs) => {
+      ctx.save();
+      ctx.fillStyle = 'rgba(231, 76, 60, 0.18)';
+      ctx.beginPath();
+      ctx.arc(obs.x, obs.y, obs.r + 4, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Tangled warp thread loops
+      ctx.strokeStyle = '#d94e34';
+      ctx.lineWidth = 2.2;
+      for (let i = 0; i < 4; i++) {
+        ctx.beginPath();
+        ctx.ellipse(obs.x, obs.y, obs.r - 2, obs.r * 0.45, (i * Math.PI) / 4, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#ff9f43';
+      ctx.font = 'bold 10px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('⚠ Tangled', obs.x, obs.y + obs.r + 13);
+      ctx.restore();
+    });
+  }
+
   function drawDyeVat() {
     const vat = getVatRect();
     ctx.save();
@@ -1196,6 +1256,30 @@
       ctx.fillStyle = '#f2c96b';
       ctx.font = '11px sans-serif';
       ctx.fillText(sub, rect.x + rect.w / 2, rect.y + 54);
+      ctx.restore();
+    });
+  }
+
+  function drawTangledThreads() {
+    getObstacleRects().forEach((obs) => {
+      ctx.save();
+      ctx.fillStyle = 'rgba(231, 76, 60, 0.18)';
+      ctx.beginPath();
+      ctx.arc(obs.x, obs.y, obs.r + 4, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Tangled warp thread loops
+      ctx.strokeStyle = '#d94e34';
+      ctx.lineWidth = 2.2;
+      for (let i = 0; i < 4; i++) {
+        ctx.beginPath();
+        ctx.ellipse(obs.x, obs.y, obs.r - 2, obs.r * 0.45, (i * Math.PI) / 4, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#ff9f43';
+      ctx.font = 'bold 10px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('⚠ Tangled', obs.x, obs.y + obs.r + 13);
       ctx.restore();
     });
   }
@@ -1375,6 +1459,30 @@
     });
   }
 
+  function drawTangledThreads() {
+    getObstacleRects().forEach((obs) => {
+      ctx.save();
+      ctx.fillStyle = 'rgba(231, 76, 60, 0.18)';
+      ctx.beginPath();
+      ctx.arc(obs.x, obs.y, obs.r + 4, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Tangled warp thread loops
+      ctx.strokeStyle = '#d94e34';
+      ctx.lineWidth = 2.2;
+      for (let i = 0; i < 4; i++) {
+        ctx.beginPath();
+        ctx.ellipse(obs.x, obs.y, obs.r - 2, obs.r * 0.45, (i * Math.PI) / 4, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#ff9f43';
+      ctx.font = 'bold 10px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('⚠ Tangled', obs.x, obs.y + obs.r + 13);
+      ctx.restore();
+    });
+  }
+
   // --- Main Loop ---
   let lastTime = performance.now();
   function loop(now) {
@@ -1402,6 +1510,9 @@
       if (state.chuteFlash) {
         state.chuteFlash.alpha -= dt * 2.4;
         if (state.chuteFlash.alpha <= 0) state.chuteFlash = null;
+      }
+      if (state.obstacleCooldown > 0) {
+        state.obstacleCooldown = Math.max(0, state.obstacleCooldown - dt);
       }
 
       // Countdown timer
@@ -1492,6 +1603,7 @@
     drawDyeVat();
     drawVernierCaliper();
     drawOutputChutes();
+    drawTangledThreads();
 
     // Particles
     state.particles.forEach((p) => {
