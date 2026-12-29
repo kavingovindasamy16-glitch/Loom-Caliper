@@ -116,6 +116,17 @@ html, body {
   border-color: var(--brass);
 }
 
+.res-pill.caliper-pill {
+  border-color: #63d297;
+  background: rgba(16, 28, 22, 0.85);
+}
+
+.digital-val {
+  font-family: 'Consolas', 'Courier New', monospace;
+  color: #7dffb3;
+  min-width: 68px;
+}
+
 .res-label {
   color: #d9bfa3;
   font-size: 11px;

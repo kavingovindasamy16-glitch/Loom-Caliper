@@ -110,6 +110,13 @@
       alpha: 0.2 + Math.random() * 0.5,
     })),
     vatStirAnim: 0,
+    caliper: {
+      widthMm: 45.0, // 0.0 to 160.0 mm
+      minMm: 0.0,
+      maxMm: 160.0,
+      dragging: false,
+      dragOffsetPx: 0,
+    },
   };
 
   // --- DOM Elements ---
@@ -118,6 +125,7 @@
   const elSilk = document.getElementById('res-silk');
   const elDye = document.getElementById('res-dye');
   const elRep = document.getElementById('res-rep');
+  const elCaliperReadout = document.getElementById('caliper-readout');
   const elDay = document.getElementById('day-display');
   const elLoomControls = document.getElementById('loom-controls');
   const elLoomBadge = document.getElementById('loom-count-badge');
@@ -238,6 +246,9 @@
     elSilk.textContent = state.silk;
     elDye.textContent = state.dye;
     elRep.textContent = state.rep;
+    if (elCaliperReadout) {
+      elCaliperReadout.textContent = `${state.caliper.widthMm.toFixed(1)} mm`;
+    }
     elDay.textContent = `Day ${state.day}`;
 
     btnBuyWool.disabled = state.gold < 15;
@@ -454,6 +465,91 @@
     const h = canvas.height;
     return { x: w * 0.84, y: h * 0.66, r: 34 };
   }
+
+  function getCaliperGeometry() {
+    const w = canvas.width;
+    const h = canvas.height;
+    const barW = Math.min(440, w * 0.54);
+    const pxPerMm = (barW - 90) / state.caliper.maxMm;
+    const baseX = Math.max(36, w * 0.06);
+    const baseY = h * 0.81;
+    const jawGapPx = state.caliper.widthMm * pxPerMm;
+    const movableX = baseX + jawGapPx;
+    return { baseX, baseY, barW, pxPerMm, movableX };
+  }
+
+  function setCaliperWidth(mm) {
+    state.caliper.widthMm = Math.max(
+      state.caliper.minMm,
+      Math.min(state.caliper.maxMm, Math.round(mm * 10) / 10)
+    );
+    if (elCaliperReadout) {
+      elCaliperReadout.textContent = `${state.caliper.widthMm.toFixed(1)} mm`;
+    }
+  }
+
+  canvas.addEventListener('mousedown', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+    const cal = getCaliperGeometry();
+
+    // Hit-test movable Vernier jaw / slider
+    if (
+      mx >= cal.movableX - 16 &&
+      mx <= cal.movableX + 95 &&
+      my >= cal.baseY - 46 &&
+      my <= cal.baseY + 52
+    ) {
+      state.caliper.dragging = true;
+      state.caliper.dragOffsetPx = mx - cal.movableX;
+      canvas.style.cursor = 'ew-resize';
+    }
+  });
+
+  window.addEventListener('mousemove', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+    const cal = getCaliperGeometry();
+
+    if (state.caliper.dragging) {
+      const targetX = mx - state.caliper.dragOffsetPx;
+      const newMm = (targetX - cal.baseX) / cal.pxPerMm;
+      setCaliperWidth(newMm);
+      return;
+    }
+
+    if (
+      mx >= cal.movableX - 16 &&
+      mx <= cal.movableX + 95 &&
+      my >= cal.baseY - 46 &&
+      my <= cal.baseY + 52
+    ) {
+      canvas.style.cursor = 'ew-resize';
+    } else {
+      canvas.style.cursor = 'pointer';
+    }
+  });
+
+  window.addEventListener('mouseup', () => {
+    if (state.caliper.dragging) {
+      state.caliper.dragging = false;
+      canvas.style.cursor = 'pointer';
+    }
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT') return;
+    const step = e.shiftKey ? 0.1 : 1.0;
+    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
+      e.preventDefault();
+      setCaliperWidth(state.caliper.widthMm - step);
+    } else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
+      e.preventDefault();
+      setCaliperWidth(state.caliper.widthMm + step);
+    }
+  });
 
   canvas.addEventListener('click', (e) => {
     const rect = canvas.getBoundingClientRect();
@@ -692,6 +788,111 @@
     ctx.restore();
   }
 
+  function drawVernierCaliper() {
+    const { baseX, baseY, barW, pxPerMm, movableX } = getCaliperGeometry();
+    ctx.save();
+
+    // Main Brass Scale Bar
+    const barGrad = ctx.createLinearGradient(0, baseY - 12, 0, baseY + 14);
+    barGrad.addColorStop(0, '#f2c96b');
+    barGrad.addColorStop(0.5, '#d4a345');
+    barGrad.addColorStop(1, '#9c7120');
+    ctx.fillStyle = barGrad;
+    ctx.fillRect(baseX, baseY - 12, barW, 26);
+    ctx.strokeStyle = '#3b2213';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(baseX, baseY - 12, barW, 26);
+
+    // Main Scale Graduations (mm & cm)
+    ctx.strokeStyle = '#2b1a10';
+    ctx.fillStyle = '#2b1a10';
+    ctx.font = 'bold 9px sans-serif';
+    ctx.textAlign = 'center';
+    for (let mm = 0; mm <= state.caliper.maxMm; mm += 2) {
+      const tx = baseX + mm * pxPerMm;
+      const isCm = mm % 10 === 0;
+      const isHalfCm = mm % 5 === 0;
+      const tickH = isCm ? 10 : isHalfCm ? 7 : 4;
+      ctx.beginPath();
+      ctx.moveTo(tx, baseY + 14);
+      ctx.lineTo(tx, baseY + 14 - tickH);
+      ctx.stroke();
+      if (isCm && mm <= 150) {
+        ctx.fillText(`${mm / 10}`, tx, baseY - 2);
+      }
+    }
+
+    // Fixed Left Jaw
+    ctx.fillStyle = '#c49234';
+    ctx.beginPath();
+    ctx.moveTo(baseX - 16, baseY - 40);
+    ctx.lineTo(baseX, baseY - 40);
+    ctx.lineTo(baseX, baseY + 46);
+    ctx.lineTo(baseX - 6, baseY + 46);
+    ctx.lineTo(baseX - 16, baseY + 22);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#3b2213';
+    ctx.stroke();
+
+    // Movable Right Vernier Jaw + Slider
+    ctx.fillStyle = '#e0b153';
+    ctx.fillRect(movableX, baseY - 18, 86, 38);
+    ctx.strokeRect(movableX, baseY - 18, 86, 38);
+
+    // Movable Jaw Tip
+    ctx.beginPath();
+    ctx.moveTo(movableX, baseY - 40);
+    ctx.lineTo(movableX + 16, baseY - 40);
+    ctx.lineTo(movableX + 16, baseY + 22);
+    ctx.lineTo(movableX + 6, baseY + 46);
+    ctx.lineTo(movableX, baseY + 46);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Vernier Scale Ticks
+    ctx.strokeStyle = '#2b1a10';
+    for (let v = 0; v <= 10; v++) {
+      const vx = movableX + 6 + v * 5.2;
+      ctx.beginPath();
+      ctx.moveTo(vx, baseY + 14);
+      ctx.lineTo(vx, baseY + 20);
+      ctx.stroke();
+    }
+
+    // Thumb Locking Screw
+    ctx.fillStyle = '#8a5636';
+    ctx.beginPath();
+    ctx.arc(movableX + 43, baseY - 22, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Digital LCD Readout on Slider
+    ctx.fillStyle = '#122119';
+    ctx.fillRect(movableX + 14, baseY - 12, 66, 20);
+    ctx.strokeStyle = '#63d297';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(movableX + 14, baseY - 12, 66, 20);
+    ctx.fillStyle = '#7dffb3';
+    ctx.font = 'bold 11px Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(`${state.caliper.widthMm.toFixed(1)}mm`, movableX + 47, baseY + 2);
+
+    // Measured Width Span Line between Jaws
+    if (state.caliper.widthMm > 1) {
+      ctx.strokeStyle = 'rgba(125, 255, 179, 0.75)';
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.moveTo(baseX, baseY + 34);
+      ctx.lineTo(movableX, baseY + 34);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    ctx.restore();
+  }
+
   // --- Main Loop ---
   let lastTime = performance.now();
   function loop(now) {
@@ -774,6 +975,7 @@
 
     getLoomRects().forEach(drawLoom);
     drawDyeVat();
+    drawVernierCaliper();
 
     // Particles
     state.particles.forEach((p) => {
