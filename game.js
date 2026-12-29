@@ -182,6 +182,7 @@
   const elPartTolerance = document.getElementById('part-tolerance');
   const elPartHint = document.getElementById('part-hint');
   const elPartBadge = document.getElementById('part-status-badge');
+  const elCanvasHint = document.getElementById('canvas-hint-bar');
   const elSupplyText = document.getElementById('supply-meter-text');
   const elSupplyFill = document.getElementById('supply-meter-fill');
   const elProdText = document.getElementById('prod-meter-text');
@@ -595,6 +596,16 @@
     if (elProdFill) elProdFill.style.width = `${prodPct}%`;
     const multiplier = Math.min(5, 1 + Math.floor(state.streak / 2));
     if (elStreakBadge) elStreakBadge.textContent = `🔥 ${state.streak}x (${multiplier}x)`;
+    if (elCanvasHint && state.currentPart) {
+      if (state.levelComplete) {
+        elCanvasHint.innerHTML = '✅ <strong>All objectives complete!</strong> Click <strong>Continue</strong> to start the next level.';
+      } else if (!state.partMeasured) {
+        elCanvasHint.innerHTML = `👉 <strong>Step 1:</strong> Align Vernier Jaw to <strong>${state.currentPart.targetMm.toFixed(1)} mm</strong> (gold marker), then click <strong>Measure (Enter)</strong>`;
+      } else {
+        const targetChute = state.currentPart.targetMm < 75 ? 'NARROW (&lt;75mm) — Key 1' : 'WIDE (≥75mm) — Key 2';
+        elCanvasHint.innerHTML = `👉 <strong>Step 2:</strong> Click the highlighted <strong>${targetChute}</strong> chute to sort!`;
+      }
+    }
     elDay.textContent = `Day ${state.day}`;
 
     btnBuyWool.disabled = state.gold < 15;
@@ -1211,8 +1222,13 @@
       ctx.save();
       ctx.fillStyle = '#3b2213';
       ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
-      ctx.strokeStyle = '#d4a345';
-      ctx.lineWidth = 2;
+      const isTargetChute =
+        state.partMeasured &&
+        state.currentPart &&
+        ((state.currentPart.targetMm < 75 && title === 'NARROW') ||
+          (state.currentPart.targetMm >= 75 && title === 'WIDE'));
+      ctx.strokeStyle = isTargetChute ? '#2ecc71' : '#d4a345';
+      ctx.lineWidth = isTargetChute ? 3.5 : 2;
       ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
 
       // Chute opening
@@ -1322,8 +1338,13 @@
       ctx.save();
       ctx.fillStyle = '#3b2213';
       ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
-      ctx.strokeStyle = '#d4a345';
-      ctx.lineWidth = 2;
+      const isTargetChute =
+        state.partMeasured &&
+        state.currentPart &&
+        ((state.currentPart.targetMm < 75 && title === 'NARROW') ||
+          (state.currentPart.targetMm >= 75 && title === 'WIDE'));
+      ctx.strokeStyle = isTargetChute ? '#2ecc71' : '#d4a345';
+      ctx.lineWidth = isTargetChute ? 3.5 : 2;
       ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
 
       // Chute opening
@@ -1391,9 +1412,22 @@
       const partH = state.currentPart.partH || 24;
       ctx.fillStyle = state.currentPart.color;
       ctx.fillRect(partX, partY, partW, partH);
-      ctx.strokeStyle = state.currentPart.border;
+      ctx.strokeStyle = !state.partMeasured ? '#f2c96b' : '#2ecc71';
       ctx.lineWidth = 2;
       ctx.strokeRect(partX, partY, partW, partH);
+
+      // Highlight target jaw position on the caliper scale before measuring
+      if (!state.partMeasured) {
+        const targetX = baseX + partW;
+        ctx.strokeStyle = '#f2c96b';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.moveTo(targetX, baseY - 22);
+        ctx.lineTo(targetX, baseY + 46);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
 
       // Subtle wood/bobbin detail
       ctx.fillStyle = 'rgba(255,255,255,0.18)';
@@ -1521,8 +1555,13 @@
       ctx.save();
       ctx.fillStyle = '#3b2213';
       ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
-      ctx.strokeStyle = '#d4a345';
-      ctx.lineWidth = 2;
+      const isTargetChute =
+        state.partMeasured &&
+        state.currentPart &&
+        ((state.currentPart.targetMm < 75 && title === 'NARROW') ||
+          (state.currentPart.targetMm >= 75 && title === 'WIDE'));
+      ctx.strokeStyle = isTargetChute ? '#2ecc71' : '#d4a345';
+      ctx.lineWidth = isTargetChute ? 3.5 : 2;
       ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
 
       // Chute opening
