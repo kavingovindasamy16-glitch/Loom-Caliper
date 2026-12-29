@@ -366,6 +366,17 @@ html, body {
   border: 1px solid #78492a;
   border-radius: 8px;
   padding: 8px;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.part-inspector.flash-green {
+  border-color: #2ecc71;
+  box-shadow: 0 0 12px rgba(46, 204, 113, 0.6);
+}
+
+.part-inspector.flash-red {
+  border-color: #e74c3c;
+  box-shadow: 0 0 12px rgba(231, 76, 60, 0.6);
 }
 
 .part-meta {

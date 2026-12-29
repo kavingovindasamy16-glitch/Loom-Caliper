@@ -118,6 +118,9 @@
       dragOffsetPx: 0,
     },
     currentPart: null,
+    partQueue: [],
+    partSpawnTimer: 0,
+    chuteFlash: null,
     partMeasured: false,
     partsMeasured: 0,
     lives: 3,
@@ -139,6 +142,7 @@
   const elLevelDisplay = document.getElementById('level-display');
   const elDay = document.getElementById('day-display');
   const elPartName = document.getElementById('part-name');
+  const elPartInspector = document.getElementById('part-inspector');
   const elPartTolerance = document.getElementById('part-tolerance');
   const elPartHint = document.getElementById('part-hint');
   const elPartBadge = document.getElementById('part-status-badge');
@@ -171,28 +175,35 @@
     { name: 'Heddle Frame', color: '#7c4d2f', border: '#3b2213' },
   ];
 
-  function spawnIncomingPart() {
+  function createPartData() {
     const type = PART_TYPES[Math.floor(Math.random() * PART_TYPES.length)];
     // Mix of general widths and subtle near-boundary widths (72.0 - 78.0 mm) to 0.1 mm precision
     const nearBoundary = Math.random() < 0.45;
     const rawMm = nearBoundary ? 72 + Math.random() * 6 : 22 + Math.random() * 106;
     const widthMm = Math.round(rawMm * 10) / 10;
     const toleranceMm = state.level >= 3 ? 0.2 : state.level === 2 ? 0.3 : 0.5;
-
-    state.currentPart = {
+    return {
       name: type.name,
       color: type.color,
       border: type.border,
       targetMm: widthMm,
       toleranceMm,
     };
+  }
+
+  function spawnIncomingPart() {
+    if (state.partQueue.length > 0) {
+      state.currentPart = state.partQueue.shift();
+    } else {
+      state.currentPart = createPartData();
+    }
     state.partMeasured = false;
     if (btnSortNarrow) btnSortNarrow.disabled = true;
     if (btnSortWide) btnSortWide.disabled = true;
-    if (elPartName) elPartName.textContent = type.name;
-    if (elPartTolerance) elPartTolerance.textContent = `Tolerance: ±${toleranceMm.toFixed(1)} mm`;
+    if (elPartName) elPartName.textContent = state.currentPart.name;
+    if (elPartTolerance) elPartTolerance.textContent = `Tolerance: ±${state.currentPart.toleranceMm.toFixed(1)} mm`;
     if (elPartHint) elPartHint.textContent = 'Measure accurately before sorting';
-    if (elPartBadge) elPartBadge.textContent = `Measured: ${state.partsMeasured}`;
+    if (elPartBadge) elPartBadge.textContent = `Queue: ${state.partQueue.length} • Measured: ${state.partsMeasured}`;
   }
 
   function verifyPartMeasurement() {
@@ -242,10 +253,16 @@
       state.rep += 2;
       state.partsMeasured += 1;
       state.levelSorted += 1;
+      state.chuteFlash = { side: choice, color: '#2ecc71', alpha: 1.0 };
+      if (elPartInspector) {
+        elPartInspector.classList.remove('flash-red');
+        elPartInspector.classList.add('flash-green');
+        setTimeout(() => elPartInspector.classList.remove('flash-green'), 350);
+      }
       playTone(587, 0.08, 'triangle', 0.07);
       setTimeout(() => playTone(880, 0.12, 'triangle', 0.07), 65);
-      spawnFloatingText(cx, cy - 15, 'Sorted! +20🪙 +2🐑', '#7dffb3');
-      spawnSparkles(cx, cy, '#7dffb3', 10);
+      spawnFloatingText(cx, cy - 15, 'Sorted! +20🪙 +2🐑', '#2ecc71');
+      spawnSparkles(cx, cy, '#2ecc71', 12);
 
       if (state.levelSorted >= state.levelTarget) {
         state.levelComplete = true;
@@ -259,8 +276,14 @@
       }
     } else {
       state.lives = Math.max(0, state.lives - 1);
+      state.chuteFlash = { side: choice, color: '#e74c3c', alpha: 1.0 };
+      if (elPartInspector) {
+        elPartInspector.classList.remove('flash-green');
+        elPartInspector.classList.add('flash-red');
+        setTimeout(() => elPartInspector.classList.remove('flash-red'), 350);
+      }
       playTone(160, 0.16, 'sawtooth', 0.07);
-      spawnFloatingText(cx, cy - 15, 'Wrong Chute! -1 ❤️', '#ff6b6b');
+      spawnFloatingText(cx, cy - 15, 'Wrong Chute! -1 ❤️', '#e74c3c');
       if (elPartHint) {
         elPartHint.textContent = `Incorrect! Part was ${state.currentPart.targetMm.toFixed(1)}mm (${isNarrow ? 'Narrow' : 'Wide'})`;
       }
@@ -978,6 +1001,20 @@
       ctx.fillStyle = accent;
       ctx.fillRect(rect.x + 6, rect.y + 6, rect.w - 12, 14);
 
+      // Green / Red sorting feedback flash
+      if (state.chuteFlash && state.chuteFlash.alpha > 0) {
+        const isTarget =
+          (state.chuteFlash.side === 'narrow' && title === 'NARROW') ||
+          (state.chuteFlash.side === 'wide' && title === 'WIDE');
+        if (isTarget) {
+          ctx.save();
+          ctx.globalAlpha = state.chuteFlash.alpha * 0.55;
+          ctx.fillStyle = state.chuteFlash.color;
+          ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+          ctx.restore();
+        }
+      }
+
       ctx.fillStyle = '#fff8ec';
       ctx.font = 'bold 12px sans-serif';
       ctx.textAlign = 'center';
@@ -1040,6 +1077,20 @@
       // Chute opening
       ctx.fillStyle = accent;
       ctx.fillRect(rect.x + 6, rect.y + 6, rect.w - 12, 14);
+
+      // Green / Red sorting feedback flash
+      if (state.chuteFlash && state.chuteFlash.alpha > 0) {
+        const isTarget =
+          (state.chuteFlash.side === 'narrow' && title === 'NARROW') ||
+          (state.chuteFlash.side === 'wide' && title === 'WIDE');
+        if (isTarget) {
+          ctx.save();
+          ctx.globalAlpha = state.chuteFlash.alpha * 0.55;
+          ctx.fillStyle = state.chuteFlash.color;
+          ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+          ctx.restore();
+        }
+      }
 
       ctx.fillStyle = '#fff8ec';
       ctx.font = 'bold 12px sans-serif';
@@ -1192,6 +1243,20 @@
       ctx.fillStyle = accent;
       ctx.fillRect(rect.x + 6, rect.y + 6, rect.w - 12, 14);
 
+      // Green / Red sorting feedback flash
+      if (state.chuteFlash && state.chuteFlash.alpha > 0) {
+        const isTarget =
+          (state.chuteFlash.side === 'narrow' && title === 'NARROW') ||
+          (state.chuteFlash.side === 'wide' && title === 'WIDE');
+        if (isTarget) {
+          ctx.save();
+          ctx.globalAlpha = state.chuteFlash.alpha * 0.55;
+          ctx.fillStyle = state.chuteFlash.color;
+          ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+          ctx.restore();
+        }
+      }
+
       ctx.fillStyle = '#fff8ec';
       ctx.font = 'bold 12px sans-serif';
       ctx.textAlign = 'center';
@@ -1226,6 +1291,24 @@
       }
       if (state.vatStirAnim > 0) {
         state.vatStirAnim = Math.max(0, state.vatStirAnim - dt * 1.5);
+      }
+      if (state.chuteFlash) {
+        state.chuteFlash.alpha -= dt * 2.4;
+        if (state.chuteFlash.alpha <= 0) state.chuteFlash = null;
+      }
+
+      // Gradually increase incoming parts in queue
+      const maxQueue = Math.min(5, 1 + state.level);
+      const spawnInterval = Math.max(3.5, 9 - state.level * 1.1);
+      state.partSpawnTimer += dt;
+      if (state.partSpawnTimer >= spawnInterval) {
+        state.partSpawnTimer = 0;
+        if (state.partQueue.length < maxQueue) {
+          state.partQueue.push(createPartData());
+          if (elPartBadge) {
+            elPartBadge.textContent = `Queue: ${state.partQueue.length} • Measured: ${state.partsMeasured}`;
+          }
+        }
       }
 
       // Looms progress
