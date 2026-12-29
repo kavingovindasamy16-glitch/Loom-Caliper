@@ -72,6 +72,26 @@
     },
   ];
 
+  // --- Persistence ---
+  const STORAGE_KEY = 'loomCaliper_unlockedLevel';
+  function loadUnlockedLevel() {
+    try {
+      const saved = parseInt(localStorage.getItem(STORAGE_KEY), 10);
+      return saved >= 1 && saved <= 5 ? saved : 1;
+    } catch (_) {
+      return 1;
+    }
+  }
+  function saveUnlockedLevel(lvl) {
+    try {
+      localStorage.setItem(STORAGE_KEY, String(Math.max(1, Math.min(5, lvl))));
+    } catch (_) {}
+  }
+
+  const startLevel = loadUnlockedLevel();
+  const startNarrow = startLevel === 1 ? 3 : 3 + startLevel;
+  const startWide = startLevel === 1 ? 2 : 2 + startLevel;
+
   // --- Game State ---
   const state = {
     gold: 120,
@@ -128,19 +148,19 @@
     streak: 0,
     obstacleCooldown: 0,
     obstacles: [
-      { nx: 0.28, ny: 0.69, vx: 0.1, vy: 0.05, r: 16, rot: 0, jitter: 0.8 },
-      { nx: 0.56, ny: 0.75, vx: -0.09, vy: 0.06, r: 17, rot: 1.2, jitter: 1.5 },
+      { nx: 0.28, ny: 0.69, vx: 0.04, vy: 0.02, r: 16, rot: 0, jitter: 1.5 },
+      { nx: 0.56, ny: 0.75, vx: -0.04, vy: 0.025, r: 17, rot: 1.2, jitter: 2.0 },
     ],
-    lives: 3,
+    lives: 5,
     timeLeft: 600,
     score: 0,
-    level: 1,
+    level: startLevel,
     levelSorted: 0,
-    levelTarget: 5,
+    levelTarget: startNarrow + startWide,
     narrowSorted: 0,
-    narrowTarget: 3,
+    narrowTarget: startNarrow,
     wideSorted: 0,
-    wideTarget: 2,
+    wideTarget: startWide,
     levelComplete: false,
     gameOver: false,
   };
@@ -214,7 +234,7 @@
       partH = 28;
     }
     const widthMm = Math.round(rawMm * 10) / 10;
-    const toleranceMm = state.level >= 3 ? 0.1 : state.level === 2 ? 0.2 : 0.3;
+    const toleranceMm = state.level === 1 ? 1.0 : state.level === 2 ? 0.8 : state.level === 3 ? 0.6 : 0.5;
     return {
       name: type.name,
       color: type.color,
@@ -327,7 +347,7 @@
           const nextW = 2 + nextLvl;
           elOverlayTitle.textContent = `Level ${state.level} Complete!`;
           elOverlayMsg.textContent = `Score: ${state.score} | Accuracy: ${acc}% | Next: Level ${nextLvl} (N:${nextN}, W:${nextW})`;
-          btnOverlayAction.textContent = `Start Level ${nextLvl}`;
+          btnOverlayAction.textContent = `Continue to Level ${nextLvl}`;
         }
         elLevelOverlay.classList.remove('hidden');
       } else {
@@ -354,7 +374,7 @@
         const eff = Math.round((state.levelSorted / Math.max(1, state.levelTarget)) * 100);
         elOverlayTitle.textContent = '❌ Game Over — Out of Lives!';
         elOverlayMsg.textContent = `Final Score: ${state.score} | Accuracy: ${acc}% | Efficiency: ${eff}%`;
-        btnOverlayAction.textContent = 'Instant Restart';
+        btnOverlayAction.textContent = 'Retry Level';
         elLevelOverlay.classList.remove('hidden');
       } else {
         spawnIncomingPart();
@@ -368,17 +388,36 @@
   if (btnSortWide) btnSortWide.addEventListener('click', () => sortPart('wide'));
   function restartGame() {
     state.level = 1;
+    saveUnlockedLevel(1);
     state.levelTarget = 5;
     state.levelSorted = 0;
     state.narrowSorted = 0;
     state.narrowTarget = 3;
     state.wideSorted = 0;
     state.wideTarget = 2;
-    state.lives = 3;
+    state.lives = 5;
     state.timeLeft = 600;
     state.score = 0;
     state.partsMeasured = 0;
     state.totalAttempts = 0;
+    state.streak = 0;
+    state.partQueue = [];
+    state.partSpawnTimer = 0;
+    state.levelComplete = false;
+    state.gameOver = false;
+    state.paused = false;
+    btnPause.textContent = '⏸';
+    elLevelOverlay.classList.add('hidden');
+    spawnIncomingPart();
+    updateHUD();
+  }
+
+  function retryCurrentLevel() {
+    state.levelSorted = 0;
+    state.narrowSorted = 0;
+    state.wideSorted = 0;
+    state.lives = 5;
+    state.timeLeft = 600;
     state.streak = 0;
     state.partQueue = [];
     state.partSpawnTimer = 0;
@@ -401,16 +440,17 @@
       }
       if (state.levelComplete) {
         state.level += 1;
+        saveUnlockedLevel(state.level);
         state.narrowTarget = 3 + state.level;
         state.wideTarget = 2 + state.level;
         state.levelTarget = state.narrowTarget + state.wideTarget;
-        state.lives = Math.min(3, state.lives + 1);
+        state.lives = 5;
         state.timeLeft = 600;
         if (state.level >= 3 && state.obstacles.length < 3) {
-          state.obstacles.push({ nx: 0.44, ny: 0.78, vx: 0.11, vy: -0.07, r: 17, rot: 0.5, jitter: 1.1 });
+          state.obstacles.push({ nx: 0.44, ny: 0.78, vx: 0.04, vy: -0.03, r: 17, rot: 0.5, jitter: 1.8 });
         }
       } else if (state.gameOver) {
-        restartGame();
+        retryCurrentLevel();
         return;
       }
       state.levelSorted = 0;
@@ -1570,17 +1610,17 @@
         state.obstacleCooldown = Math.max(0, state.obstacleCooldown - dt);
       }
 
-      // Animate unpredictable moving tangled warp thread obstacles across the working area
+      // Animate slow moving tangled warp thread obstacles across the working area
       state.obstacles.forEach((o) => {
         o.jitter = (o.jitter || 0) - dt;
         if (o.jitter <= 0) {
-          o.jitter = 1.0 + Math.random() * 1.2;
-          o.vx = (Math.random() - 0.5) * 0.28;
-          o.vy = (Math.random() - 0.5) * 0.18;
+          o.jitter = 2.0 + Math.random() * 1.5;
+          o.vx = (Math.random() - 0.5) * 0.11;
+          o.vy = (Math.random() - 0.5) * 0.07;
         }
         o.nx += o.vx * dt;
         o.ny += o.vy * dt;
-        o.rot += dt * 2.4;
+        o.rot += dt * 1.2;
         if (o.nx < 0.1 || o.nx > 0.9) {
           o.vx *= -1;
           o.nx = Math.max(0.1, Math.min(0.9, o.nx));
@@ -1600,7 +1640,7 @@
         const eff = Math.round((state.levelSorted / Math.max(1, state.levelTarget)) * 100);
         elOverlayTitle.textContent = "⏱️ Game Over — Time's Up!";
         elOverlayMsg.textContent = `Final Score: ${state.score} | Accuracy: ${acc}% | Efficiency: ${eff}%`;
-        btnOverlayAction.textContent = 'Instant Restart';
+        btnOverlayAction.textContent = 'Retry Level';
         elLevelOverlay.classList.remove('hidden');
         updateHUD();
       } else {
