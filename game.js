@@ -129,6 +129,10 @@
     level: 1,
     levelSorted: 0,
     levelTarget: 5,
+    narrowSorted: 0,
+    narrowTarget: 3,
+    wideSorted: 0,
+    wideTarget: 2,
     levelComplete: false,
     gameOver: false,
   };
@@ -259,6 +263,11 @@
       state.score += 100 * state.level;
       state.partsMeasured += 1;
       state.levelSorted += 1;
+      if (isNarrow) {
+        state.narrowSorted += 1;
+      } else {
+        state.wideSorted += 1;
+      }
       state.chuteFlash = { side: choice, color: '#2ecc71', alpha: 1.0 };
       if (elPartInspector) {
         elPartInspector.classList.remove('flash-red');
@@ -270,16 +279,16 @@
       spawnFloatingText(cx, cy - 15, 'Sorted! +20🪙 +2🐑', '#2ecc71');
       spawnSparkles(cx, cy, '#2ecc71', 12);
 
-      if (state.levelSorted >= state.levelTarget) {
+      if (state.narrowSorted >= state.narrowTarget && state.wideSorted >= state.wideTarget) {
         state.levelComplete = true;
         state.paused = true;
         if (state.level >= 2) {
           elOverlayTitle.textContent = '🏆 You Win!';
-          elOverlayMsg.textContent = `Completed Level 2 (${state.levelTarget}/${state.levelTarget} sorted)! Final Score: ${state.score}`;
+          elOverlayMsg.textContent = `Completed Level 2 (Narrow ${state.narrowSorted}/${state.narrowTarget}, Wide ${state.wideSorted}/${state.wideTarget})! Final Score: ${state.score}`;
           btnOverlayAction.textContent = 'Play Again (Restart)';
         } else {
           elOverlayTitle.textContent = `Level ${state.level} Complete!`;
-          elOverlayMsg.textContent = `You sorted ${state.levelTarget} weaving parts! Next: Level 2 (Target: 7 parts).`;
+          elOverlayMsg.textContent = `Balanced targets met! Next: Level 2 (Narrow 4, Wide 3).`;
           btnOverlayAction.textContent = 'Start Level 2';
         }
         elLevelOverlay.classList.remove('hidden');
@@ -320,6 +329,10 @@
     state.level = 1;
     state.levelTarget = 5;
     state.levelSorted = 0;
+    state.narrowSorted = 0;
+    state.narrowTarget = 3;
+    state.wideSorted = 0;
+    state.wideTarget = 2;
     state.lives = 3;
     state.timeLeft = 60;
     state.score = 0;
@@ -346,6 +359,8 @@
       if (state.levelComplete) {
         state.level += 1;
         state.levelTarget = 7;
+        state.narrowTarget = 4;
+        state.wideTarget = 3;
         state.lives = Math.min(3, state.lives + 1);
         state.timeLeft = 55;
       } else if (state.gameOver) {
@@ -353,6 +368,8 @@
         return;
       }
       state.levelSorted = 0;
+      state.narrowSorted = 0;
+      state.wideSorted = 0;
       state.levelComplete = false;
       state.gameOver = false;
       state.paused = false;
@@ -473,7 +490,7 @@
     if (elTime) elTime.textContent = `${Math.ceil(state.timeLeft)}s`;
     if (elScore) elScore.textContent = state.score;
     if (elLevelDisplay) {
-      elLevelDisplay.textContent = `Lvl ${state.level} • ${state.levelSorted}/${state.levelTarget}`;
+      elLevelDisplay.textContent = `Lvl ${state.level} • N:${state.narrowSorted}/${state.narrowTarget} W:${state.wideSorted}/${state.wideTarget}`;
     }
     elDay.textContent = `Day ${state.day}`;
 
@@ -1027,8 +1044,18 @@
   function drawOutputChutes() {
     const chutes = getChuteRects();
     const specs = [
-      { rect: chutes.narrow, title: 'NARROW', sub: '< 75 mm', accent: '#33558b' },
-      { rect: chutes.wide, title: 'WIDE', sub: '≥ 75 mm', accent: '#c93b3b' },
+      {
+        rect: chutes.narrow,
+        title: 'NARROW',
+        sub: `< 75mm (${state.narrowSorted}/${state.narrowTarget})`,
+        accent: '#33558b',
+      },
+      {
+        rect: chutes.wide,
+        title: 'WIDE',
+        sub: `≥ 75mm (${state.wideSorted}/${state.wideTarget})`,
+        accent: '#c93b3b',
+      },
     ];
     specs.forEach(({ rect, title, sub, accent }) => {
       ctx.save();
@@ -1104,8 +1131,18 @@
   function drawOutputChutes() {
     const chutes = getChuteRects();
     const specs = [
-      { rect: chutes.narrow, title: 'NARROW', sub: '< 75 mm', accent: '#33558b' },
-      { rect: chutes.wide, title: 'WIDE', sub: '≥ 75 mm', accent: '#c93b3b' },
+      {
+        rect: chutes.narrow,
+        title: 'NARROW',
+        sub: `< 75mm (${state.narrowSorted}/${state.narrowTarget})`,
+        accent: '#33558b',
+      },
+      {
+        rect: chutes.wide,
+        title: 'WIDE',
+        sub: `≥ 75mm (${state.wideSorted}/${state.wideTarget})`,
+        accent: '#c93b3b',
+      },
     ];
     specs.forEach(({ rect, title, sub, accent }) => {
       ctx.save();
@@ -1269,8 +1306,18 @@
   function drawOutputChutes() {
     const chutes = getChuteRects();
     const specs = [
-      { rect: chutes.narrow, title: 'NARROW', sub: '< 75 mm', accent: '#33558b' },
-      { rect: chutes.wide, title: 'WIDE', sub: '≥ 75 mm', accent: '#c93b3b' },
+      {
+        rect: chutes.narrow,
+        title: 'NARROW',
+        sub: `< 75mm (${state.narrowSorted}/${state.narrowTarget})`,
+        accent: '#33558b',
+      },
+      {
+        rect: chutes.wide,
+        title: 'WIDE',
+        sub: `≥ 75mm (${state.wideSorted}/${state.wideTarget})`,
+        accent: '#c93b3b',
+      },
     ];
     specs.forEach(({ rect, title, sub, accent }) => {
       ctx.save();
