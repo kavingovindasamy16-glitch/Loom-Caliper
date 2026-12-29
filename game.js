@@ -201,7 +201,7 @@
     const nearBoundary = Math.random() < 0.45;
     const rawMm = nearBoundary ? 72 + Math.random() * 6 : 22 + Math.random() * 106;
     const widthMm = Math.round(rawMm * 10) / 10;
-    const toleranceMm = state.level >= 3 ? 0.2 : state.level === 2 ? 0.3 : 0.5;
+    const toleranceMm = state.level >= 3 ? 0.1 : state.level === 2 ? 0.2 : 0.3;
     return {
       name: type.name,
       color: type.color,
@@ -805,6 +805,15 @@
     );
     if (elCaliperReadout) {
       elCaliperReadout.textContent = `${state.caliper.widthMm.toFixed(1)} mm`;
+    }
+    if (state.currentPart && !state.partMeasured && elPartHint) {
+      const diff = Math.abs(state.caliper.widthMm - state.currentPart.targetMm);
+      if (diff <= state.currentPart.toleranceMm) {
+        elPartHint.textContent = `✓ In tolerance (±${diff.toFixed(1)} mm) — Press Enter!`;
+      } else {
+        const dir = state.caliper.widthMm < state.currentPart.targetMm ? 'Too narrow' : 'Too wide';
+        elPartHint.textContent = `${dir} (off by ${diff.toFixed(1)} mm)`;
+      }
     }
   }
 
@@ -1555,8 +1564,8 @@
 
       // Gradually increase incoming parts in queue (faster supply speed over time & levels)
       const maxQueue = Math.min(6, 1 + state.level);
-      const speedBoost = Math.min(3.0, state.partsMeasured * 0.2);
-      const spawnInterval = Math.max(1.8, 6.5 - state.level * 1.2 - speedBoost);
+      const speedBoost = Math.min(2.2, state.partsMeasured * 0.22);
+      const spawnInterval = Math.max(1.2, 4.8 - state.level * 0.9 - speedBoost);
       state.partSpawnTimer += dt;
       if (state.partSpawnTimer >= spawnInterval) {
         state.partSpawnTimer = 0;
