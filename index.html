@@ -49,9 +49,15 @@
           <span class="res-label">Width</span>
           <span id="caliper-readout" class="res-val digital-val">45.0 mm</span>
         </div>
+        <div class="res-pill" title="Remaining Lives">
+          <span class="res-icon">❤️</span>
+          <span class="res-label">Lives</span>
+          <span id="res-lives" class="res-val">3</span>
+        </div>
       </div>
 
       <div class="hud-controls">
+        <span id="level-display" class="day-badge">Lvl 1 • 0/5</span>
         <span id="day-display" class="day-badge">Day 1</span>
         <button id="btn-pause" class="wood-btn" title="Pause / Resume">⏸</button>
         <button id="btn-mute" class="wood-btn" title="Toggle Sound">🔊</button>
@@ -63,8 +69,15 @@
       <!-- Left: Interactive HTML5 Canvas -->
       <section class="canvas-stage">
         <canvas id="loft-canvas"></canvas>
+        <div id="level-overlay" class="level-overlay hidden">
+          <div class="overlay-card">
+            <h2 id="overlay-title">Level 1 Complete!</h2>
+            <p id="overlay-msg">All weaving parts sorted accurately.</p>
+            <button id="btn-overlay-action" class="small-btn">Next Level</button>
+          </div>
+        </div>
         <div class="canvas-hint">
-          💡 Click <strong>Looms</strong> / <strong>Dye Vat</strong> • Drag <strong>Vernier Jaw</strong> or use <strong>← / →</strong> (hold <strong>Shift</strong> for 0.1mm)
+          💡 Measure part with <strong>Caliper</strong>, then click <strong>Narrow (&lt;75mm)</strong> or <strong>Wide (≥75mm)</strong> Chute (or press <strong>1 / 2</strong>)
         </div>
       </section>
 
@@ -82,8 +95,9 @@
               <span id="part-hint" class="part-hint">Align caliper jaws to part edges</span>
             </div>
             <div class="part-actions">
-              <button id="btn-verify-part" class="small-btn">Measure (Enter)</button>
-              <button id="btn-next-part" class="small-btn secondary">Skip</button>
+              <button id="btn-sort-narrow" class="small-btn" title="Sort Narrow (<75mm)">Narrow (1)</button>
+              <button id="btn-sort-wide" class="small-btn" title="Sort Wide (>=75mm)">Wide (2)</button>
+              <button id="btn-verify-part" class="small-btn secondary" title="Check Caliper">Measure</button>
             </div>
           </div>
         </div>

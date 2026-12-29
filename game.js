@@ -119,6 +119,12 @@
     },
     currentPart: null,
     partsMeasured: 0,
+    lives: 3,
+    level: 1,
+    levelSorted: 0,
+    levelTarget: 5,
+    levelComplete: false,
+    gameOver: false,
   };
 
   // --- DOM Elements ---
@@ -128,12 +134,19 @@
   const elDye = document.getElementById('res-dye');
   const elRep = document.getElementById('res-rep');
   const elCaliperReadout = document.getElementById('caliper-readout');
+  const elLives = document.getElementById('res-lives');
+  const elLevelDisplay = document.getElementById('level-display');
   const elDay = document.getElementById('day-display');
   const elPartName = document.getElementById('part-name');
   const elPartHint = document.getElementById('part-hint');
   const elPartBadge = document.getElementById('part-status-badge');
   const btnVerifyPart = document.getElementById('btn-verify-part');
-  const btnNextPart = document.getElementById('btn-next-part');
+  const btnSortNarrow = document.getElementById('btn-sort-narrow');
+  const btnSortWide = document.getElementById('btn-sort-wide');
+  const elLevelOverlay = document.getElementById('level-overlay');
+  const elOverlayTitle = document.getElementById('overlay-title');
+  const elOverlayMsg = document.getElementById('overlay-msg');
+  const btnOverlayAction = document.getElementById('btn-overlay-action');
   const elLoomControls = document.getElementById('loom-controls');
   const elLoomBadge = document.getElementById('loom-count-badge');
   const elOrdersList = document.getElementById('orders-list');
@@ -206,10 +219,77 @@
   }
 
   if (btnVerifyPart) btnVerifyPart.addEventListener('click', verifyPartMeasurement);
-  if (btnNextPart) {
-    btnNextPart.addEventListener('click', () => {
+
+  function sortPart(choice) {
+    if (!state.currentPart || state.levelComplete || state.gameOver) return;
+    const isNarrow = state.currentPart.targetMm < 75;
+    const correct = (choice === 'narrow' && isNarrow) || (choice === 'wide' && !isNarrow);
+    const chutes = getChuteRects();
+    const targetChute = choice === 'narrow' ? chutes.narrow : chutes.wide;
+    const cx = targetChute.x + targetChute.w / 2;
+    const cy = targetChute.y + 10;
+
+    if (correct) {
+      state.gold += 20;
+      state.wool += 2;
+      state.rep += 2;
+      state.partsMeasured += 1;
+      state.levelSorted += 1;
+      playTone(587, 0.08, 'triangle', 0.07);
+      setTimeout(() => playTone(880, 0.12, 'triangle', 0.07), 65);
+      spawnFloatingText(cx, cy - 15, 'Sorted! +20🪙 +2🐑', '#7dffb3');
+      spawnSparkles(cx, cy, '#7dffb3', 10);
+
+      if (state.levelSorted >= state.levelTarget) {
+        state.levelComplete = true;
+        state.paused = true;
+        elOverlayTitle.textContent = `Level ${state.level} Complete!`;
+        elOverlayMsg.textContent = `You sorted ${state.levelTarget} weaving parts accurately!`;
+        btnOverlayAction.textContent = 'Next Level';
+        elLevelOverlay.classList.remove('hidden');
+      } else {
+        spawnIncomingPart();
+      }
+    } else {
+      state.lives = Math.max(0, state.lives - 1);
+      playTone(160, 0.16, 'sawtooth', 0.07);
+      spawnFloatingText(cx, cy - 15, 'Wrong Chute! -1 ❤️', '#ff6b6b');
+      if (elPartHint) {
+        elPartHint.textContent = `Incorrect! Part was ${state.currentPart.targetMm.toFixed(1)}mm (${isNarrow ? 'Narrow' : 'Wide'})`;
+      }
+      if (state.lives <= 0) {
+        state.gameOver = true;
+        state.paused = true;
+        elOverlayTitle.textContent = 'Out of Lives!';
+        elOverlayMsg.textContent = `Reached Level ${state.level} (${state.levelSorted}/${state.levelTarget} sorted).`;
+        btnOverlayAction.textContent = 'Retry Level';
+        elLevelOverlay.classList.remove('hidden');
+      } else {
+        spawnIncomingPart();
+      }
+    }
+    updateHUD();
+    renderLoomControls();
+  }
+
+  if (btnSortNarrow) btnSortNarrow.addEventListener('click', () => sortPart('narrow'));
+  if (btnSortWide) btnSortWide.addEventListener('click', () => sortPart('wide'));
+  if (btnOverlayAction) {
+    btnOverlayAction.addEventListener('click', () => {
+      if (state.levelComplete) {
+        state.level += 1;
+        state.levelTarget = 5 + (state.level - 1) * 2;
+        state.lives = Math.min(3, state.lives + 1);
+      } else if (state.gameOver) {
+        state.lives = 3;
+      }
+      state.levelSorted = 0;
+      state.levelComplete = false;
+      state.gameOver = false;
+      state.paused = false;
+      elLevelOverlay.classList.add('hidden');
       spawnIncomingPart();
-      playTone(320, 0.05);
+      updateHUD();
     });
   }
   function getPattern(id) {
@@ -319,6 +399,10 @@
     elRep.textContent = state.rep;
     if (elCaliperReadout) {
       elCaliperReadout.textContent = `${state.caliper.widthMm.toFixed(1)} mm`;
+    }
+    if (elLives) elLives.textContent = state.lives;
+    if (elLevelDisplay) {
+      elLevelDisplay.textContent = `Lvl ${state.level} • ${state.levelSorted}/${state.levelTarget}`;
     }
     elDay.textContent = `Day ${state.day}`;
 
@@ -537,6 +621,20 @@
     return { x: w * 0.84, y: h * 0.66, r: 34 };
   }
 
+  function getChuteRects() {
+    const w = canvas.width;
+    const h = canvas.height;
+    const cw = Math.min(110, w * 0.14);
+    const ch = 64;
+    const y = h * 0.78;
+    const narrowX = w - cw * 2 - 36;
+    const wideX = w - cw - 20;
+    return {
+      narrow: { x: narrowX, y, w: cw, h: ch },
+      wide: { x: wideX, y, w: cw, h: ch },
+    };
+  }
+
   function getCaliperGeometry() {
     const w = canvas.width;
     const h = canvas.height;
@@ -622,6 +720,12 @@
     } else if (e.key === 'Enter') {
       e.preventDefault();
       verifyPartMeasurement();
+    } else if (e.key === '1') {
+      e.preventDefault();
+      sortPart('narrow');
+    } else if (e.key === '2') {
+      e.preventDefault();
+      sortPart('wide');
     }
   });
 
@@ -664,6 +768,27 @@
         state.vatStirAnim = 0.6;
         spawnFloatingText(vat.x, vat.y - 35, 'Stirring! -1s', '#e8dfc5');
       }
+      return;
+    }
+
+    // Check Output Chutes click
+    const chutes = getChuteRects();
+    if (
+      mx >= chutes.narrow.x &&
+      mx <= chutes.narrow.x + chutes.narrow.w &&
+      my >= chutes.narrow.y &&
+      my <= chutes.narrow.y + chutes.narrow.h
+    ) {
+      sortPart('narrow');
+      return;
+    }
+    if (
+      mx >= chutes.wide.x &&
+      mx <= chutes.wide.x + chutes.wide.w &&
+      my >= chutes.wide.y &&
+      my <= chutes.wide.y + chutes.wide.h
+    ) {
+      sortPart('wide');
     }
   });
 
@@ -828,6 +953,35 @@
     ctx.restore();
   }
 
+  function drawOutputChutes() {
+    const chutes = getChuteRects();
+    const specs = [
+      { rect: chutes.narrow, title: 'NARROW', sub: '< 75 mm', accent: '#33558b' },
+      { rect: chutes.wide, title: 'WIDE', sub: '≥ 75 mm', accent: '#c93b3b' },
+    ];
+    specs.forEach(({ rect, title, sub, accent }) => {
+      ctx.save();
+      ctx.fillStyle = '#3b2213';
+      ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+      ctx.strokeStyle = '#d4a345';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
+
+      // Chute opening
+      ctx.fillStyle = accent;
+      ctx.fillRect(rect.x + 6, rect.y + 6, rect.w - 12, 14);
+
+      ctx.fillStyle = '#fff8ec';
+      ctx.font = 'bold 12px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(title, rect.x + rect.w / 2, rect.y + 38);
+      ctx.fillStyle = '#f2c96b';
+      ctx.font = '11px sans-serif';
+      ctx.fillText(sub, rect.x + rect.w / 2, rect.y + 54);
+      ctx.restore();
+    });
+  }
+
   function drawDyeVat() {
     const vat = getVatRect();
     ctx.save();
@@ -860,6 +1014,35 @@
     ctx.textAlign = 'center';
     ctx.fillText('Dye Vat', vat.x, vat.y + vat.r + 18);
     ctx.restore();
+  }
+
+  function drawOutputChutes() {
+    const chutes = getChuteRects();
+    const specs = [
+      { rect: chutes.narrow, title: 'NARROW', sub: '< 75 mm', accent: '#33558b' },
+      { rect: chutes.wide, title: 'WIDE', sub: '≥ 75 mm', accent: '#c93b3b' },
+    ];
+    specs.forEach(({ rect, title, sub, accent }) => {
+      ctx.save();
+      ctx.fillStyle = '#3b2213';
+      ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+      ctx.strokeStyle = '#d4a345';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
+
+      // Chute opening
+      ctx.fillStyle = accent;
+      ctx.fillRect(rect.x + 6, rect.y + 6, rect.w - 12, 14);
+
+      ctx.fillStyle = '#fff8ec';
+      ctx.font = 'bold 12px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(title, rect.x + rect.w / 2, rect.y + 38);
+      ctx.fillStyle = '#f2c96b';
+      ctx.font = '11px sans-serif';
+      ctx.fillText(sub, rect.x + rect.w / 2, rect.y + 54);
+      ctx.restore();
+    });
   }
 
   function drawVernierCaliper() {
@@ -984,6 +1167,35 @@
     ctx.restore();
   }
 
+  function drawOutputChutes() {
+    const chutes = getChuteRects();
+    const specs = [
+      { rect: chutes.narrow, title: 'NARROW', sub: '< 75 mm', accent: '#33558b' },
+      { rect: chutes.wide, title: 'WIDE', sub: '≥ 75 mm', accent: '#c93b3b' },
+    ];
+    specs.forEach(({ rect, title, sub, accent }) => {
+      ctx.save();
+      ctx.fillStyle = '#3b2213';
+      ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+      ctx.strokeStyle = '#d4a345';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
+
+      // Chute opening
+      ctx.fillStyle = accent;
+      ctx.fillRect(rect.x + 6, rect.y + 6, rect.w - 12, 14);
+
+      ctx.fillStyle = '#fff8ec';
+      ctx.font = 'bold 12px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(title, rect.x + rect.w / 2, rect.y + 38);
+      ctx.fillStyle = '#f2c96b';
+      ctx.font = '11px sans-serif';
+      ctx.fillText(sub, rect.x + rect.w / 2, rect.y + 54);
+      ctx.restore();
+    });
+  }
+
   // --- Main Loop ---
   let lastTime = performance.now();
   function loop(now) {
@@ -1067,6 +1279,7 @@
     getLoomRects().forEach(drawLoom);
     drawDyeVat();
     drawVernierCaliper();
+    drawOutputChutes();
 
     // Particles
     state.particles.forEach((p) => {
