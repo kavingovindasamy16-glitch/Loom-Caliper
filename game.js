@@ -127,8 +127,8 @@
     streak: 0,
     obstacleCooldown: 0,
     obstacles: [
-      { nx: 0.28, ny: 0.69, vx: 0.08, vy: 0.04, r: 16, rot: 0 },
-      { nx: 0.56, ny: 0.75, vx: -0.07, vy: 0.05, r: 17, rot: 1.2 },
+      { nx: 0.28, ny: 0.69, vx: 0.1, vy: 0.05, r: 16, rot: 0, jitter: 0.8 },
+      { nx: 0.56, ny: 0.75, vx: -0.09, vy: 0.06, r: 17, rot: 1.2, jitter: 1.5 },
     ],
     lives: 3,
     timeLeft: 60,
@@ -400,7 +400,7 @@
         state.lives = Math.min(3, state.lives + 1);
         state.timeLeft = Math.max(45, 65 - state.level * 5);
         if (state.level >= 3 && state.obstacles.length < 3) {
-          state.obstacles.push({ nx: 0.44, ny: 0.78, vx: 0.09, vy: -0.06, r: 17, rot: 0.5 });
+          state.obstacles.push({ nx: 0.44, ny: 0.78, vx: 0.11, vy: -0.07, r: 17, rot: 0.5, jitter: 1.1 });
         }
       } else if (state.gameOver) {
         restartGame();
@@ -1560,18 +1560,24 @@
         state.obstacleCooldown = Math.max(0, state.obstacleCooldown - dt);
       }
 
-      // Animate moving tangled warp thread obstacles across the working area
+      // Animate unpredictable moving tangled warp thread obstacles across the working area
       state.obstacles.forEach((o) => {
+        o.jitter = (o.jitter || 0) - dt;
+        if (o.jitter <= 0) {
+          o.jitter = 1.0 + Math.random() * 1.2;
+          o.vx = (Math.random() - 0.5) * 0.28;
+          o.vy = (Math.random() - 0.5) * 0.18;
+        }
         o.nx += o.vx * dt;
         o.ny += o.vy * dt;
-        o.rot += dt * 1.8;
-        if (o.nx < 0.12 || o.nx > 0.88) {
+        o.rot += dt * 2.4;
+        if (o.nx < 0.1 || o.nx > 0.9) {
           o.vx *= -1;
-          o.nx = Math.max(0.12, Math.min(0.88, o.nx));
+          o.nx = Math.max(0.1, Math.min(0.9, o.nx));
         }
-        if (o.ny < 0.62 || o.ny > 0.88) {
+        if (o.ny < 0.6 || o.ny > 0.89) {
           o.vy *= -1;
-          o.ny = Math.max(0.62, Math.min(0.88, o.ny));
+          o.ny = Math.max(0.6, Math.min(0.89, o.ny));
         }
       });
 
@@ -1591,8 +1597,8 @@
 
       // Gradually increase incoming parts in queue (faster supply speed over time & levels)
       const maxQueue = Math.min(6, 1 + state.level);
-      const speedBoost = Math.min(2.2, state.partsMeasured * 0.22);
-      const spawnInterval = Math.max(1.2, 4.8 - state.level * 0.9 - speedBoost);
+      const speedBoost = Math.min(2.0, state.partsMeasured * 0.25);
+      const spawnInterval = Math.max(0.9, 3.8 - state.level * 0.7 - speedBoost);
       state.partSpawnTimer += dt;
       if (state.partSpawnTimer >= spawnInterval) {
         state.partSpawnTimer = 0;
